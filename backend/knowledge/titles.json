@@ -1,0 +1,16 @@
+{
+  "note": "Deterministic rule-based title selection: template chosen by stable index derived from (genre, hero, villain, ending). No randomness, no generative AI.",
+  "vocab": {
+    "adjectives": ["Silent", "Hollow", "Crimson", "Last", "Broken", "Distant", "Final"],
+    "nouns": ["Ash", "Signals", "Echoes", "Verdict", "Threshold", "Ciphers", "Reckoning"]
+  },
+  "templates_by_genre": {
+    "mystery": ["The {adj} Evidence", "{noun} of Ash", "The {adj} Hour", "Case of the {adj} Room"],
+    "thriller": ["The {adj} Protocol", "No One Watches", "The {adj} Watchlist", "Signal to {noun}"],
+    "adventure": ["The {adj} Compass", "Beyond the {adj} Line", "{noun} of the Deep", "The {adj} Expedition"],
+    "horror": ["What Waits in the {adj} House", "The {adj} Dark", "{noun} in the Walls", "The {adj} Vigil"],
+    "sci_fi": ["The {adj} Signal", "Project {noun}", "The {adj} Horizon", "Orbit of {noun}"],
+    "fantasy": ["The {adj} Crown", "Keeper of {noun}", "The {adj} Prophecy", "Realm of {noun}"],
+    "action": ["The {adj} Extract", "Zero {noun}", "The {adj} Countdown", "Hard {noun}"]
+  }
+}

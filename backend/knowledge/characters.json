@@ -1,0 +1,125 @@
+{
+  "heroes": [
+    {
+      "id": "detective",
+      "name": "Detective",
+      "description": "A seasoned investigator who reads people better than files.",
+      "strength": "deduction",
+      "signature_events": ["investigation", "witness_interview", "evidence_discovery"]
+    },
+    {
+      "id": "scientist",
+      "name": "Scientist",
+      "description": "A rational mind who trusts data over instinct.",
+      "strength": "analysis",
+      "signature_events": ["investigation", "secret_discovery", "evidence_discovery"]
+    },
+    {
+      "id": "explorer",
+      "name": "Explorer",
+      "description": "A restless traveler who walks toward the unknown.",
+      "strength": "endurance",
+      "signature_events": ["chase", "secret_discovery", "setback"]
+    },
+    {
+      "id": "journalist",
+      "name": "Journalist",
+      "description": "A relentless reporter chasing the story behind the story.",
+      "strength": "persistence",
+      "signature_events": ["witness_interview", "investigation", "false_lead"]
+    },
+    {
+      "id": "soldier",
+      "name": "Soldier",
+      "description": "A disciplined operator trained for the worst day.",
+      "strength": "combat",
+      "signature_events": ["chase", "final_confrontation", "setback"]
+    },
+    {
+      "id": "student",
+      "name": "Student",
+      "description": "An ordinary person who refuses to look away.",
+      "strength": "resourcefulness",
+      "signature_events": ["witness_interview", "secret_discovery", "setback"]
+    }
+  ],
+  "supporting": [
+    {
+      "id": "assistant",
+      "name": "Assistant",
+      "description": "The hero's loyal right hand - or the story's most dangerous weakness.",
+      "role_events": ["introduction", "betrayal", "investigation"],
+      "can_betray": true
+    },
+    {
+      "id": "witness",
+      "name": "Witness",
+      "description": "Someone who saw too much and knows it.",
+      "role_events": ["witness_interview", "incident"],
+      "can_betray": false
+    },
+    {
+      "id": "suspect",
+      "name": "Suspect",
+      "description": "The obvious answer, which is usually the wrong one.",
+      "role_events": ["false_lead", "witness_interview"],
+      "can_betray": false
+    },
+    {
+      "id": "authority",
+      "name": "Authority Figure",
+      "description": "Runs the institution, resents the hero's methods.",
+      "role_events": ["introduction", "setback"],
+      "can_betray": false
+    },
+    {
+      "id": "insider",
+      "name": "Insider",
+      "description": "Sits inside the villain's circle and wants out.",
+      "role_events": ["secret_discovery", "betrayal"],
+      "can_betray": true
+    }
+  ],
+  "villains": [
+    {
+      "id": "villain_unknown",
+      "name": "Unknown Identity",
+      "description": "A shadow with a method. No face, no name - only patterns.",
+      "hidden_identity": true,
+      "signature_events": ["villain_threat", "villain_reveal"],
+      "needs_early_presence": false
+    },
+    {
+      "id": "villain_organization",
+      "name": "The Organization",
+      "description": "A network of quiet rooms and loud consequences.",
+      "hidden_identity": true,
+      "signature_events": ["villain_threat", "betrayal", "villain_reveal"],
+      "needs_early_presence": false
+    },
+    {
+      "id": "villain_rival",
+      "name": "The Rival",
+      "description": "The hero's mirror - someone who wanted the same prize and chose a darker road.",
+      "hidden_identity": true,
+      "signature_events": ["villain_threat", "villain_reveal"],
+      "needs_early_presence": true
+    },
+    {
+      "id": "villain_criminal",
+      "name": "The Criminal",
+      "description": "Not hidden, just untouchable. Fear is the armor.",
+      "hidden_identity": false,
+      "signature_events": ["villain_threat", "chase", "villain_reveal"],
+      "needs_early_presence": true
+    },
+    {
+      "id": "villain_creature",
+      "name": "The Creature",
+      "description": "Older than the map, hungry for a reason.",
+      "hidden_identity": true,
+      "signature_events": ["villain_threat", "chase", "villain_reveal"],
+      "needs_early_presence": true
+    }
+  ]
+}

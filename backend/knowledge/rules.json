@@ -1,0 +1,196 @@
+{
+  "rules": [
+    {
+      "id": "R01",
+      "if": {
+        "facts": ["case_opened", "hero_established"]
+      },
+      "then": {
+        "assert_facts": ["investigation_enabled"]
+      },
+      "statement": "IF the case is opened THEN investigation becomes possible.",
+      "beginner": "Once something goes missing and the hero takes the case, the story is allowed to start investigating.",
+      "source_event": "incident"
+    },
+    {
+      "id": "R02",
+      "if": {
+        "facts": ["leads_pursued"]
+      },
+      "then": {
+        "assert_facts": ["discovery_enabled"]
+      },
+      "statement": "IF leads are pursued THEN discoveries become possible.",
+      "beginner": "Following leads is what makes finding secrets possible later.",
+      "source_event": "investigation"
+    },
+    {
+      "id": "R03",
+      "if": {
+        "facts": ["misdirection_active"]
+      },
+      "then": {
+        "assert_facts": ["suspicion_raised"]
+      },
+      "statement": "IF a false lead misdirects the hero THEN suspicion is raised.",
+      "beginner": "Being fooled once makes the hero suspicious of everyone - which is what makes a betrayal scene possible.",
+      "source_event": "false_lead"
+    },
+    {
+      "id": "R04",
+      "if": {
+        "facts": ["evidence_available"]
+      },
+      "then": {
+        "assert_facts": ["reveal_enabled"]
+      },
+      "statement": "IF evidence is discovered THEN the villain reveal becomes possible.",
+      "beginner": "No reveal without proof. Evidence is what lets the story unmask the villain.",
+      "source_event": "evidence_discovery"
+    },
+    {
+      "id": "R05",
+      "if": {
+        "facts": ["secret_known"]
+      },
+      "then": {
+        "assert_facts": ["reveal_enabled"]
+      },
+      "statement": "IF a hidden secret is uncovered THEN the villain reveal becomes possible.",
+      "beginner": "A secret can unmask the villain even without physical evidence.",
+      "source_event": "secret_discovery"
+    },
+    {
+      "id": "R06",
+      "if": {
+        "facts": ["pressure_raised"]
+      },
+      "then": {
+        "assert_facts": ["hero_pressured"]
+      },
+      "statement": "IF pressure is raised by a chase THEN the hero is under pressure.",
+      "beginner": "A chase leaves the hero cornered and desperate.",
+      "source_event": "chase"
+    },
+    {
+      "id": "R07",
+      "if": {
+        "facts": ["stakes_raised"]
+      },
+      "then": {
+        "assert_facts": ["hero_pressured"]
+      },
+      "statement": "IF the villain raises the stakes THEN the hero is under pressure.",
+      "beginner": "A direct threat from the villain puts the hero under pressure.",
+      "source_event": "villain_threat"
+    },
+    {
+      "id": "R08",
+      "if": {
+        "facts": ["trust_broken"]
+      },
+      "then": {
+        "assert_facts": ["hero_pressured", "secret_known"]
+      },
+      "statement": "IF an ally betrays the hero THEN the hero is under pressure and part of the secret is exposed.",
+      "beginner": "A betrayal hurts twice: it breaks the hero's trust and leaks part of the hidden secret.",
+      "source_event": "betrayal"
+    },
+    {
+      "id": "R09",
+      "if": {
+        "facts": ["villain_known"]
+      },
+      "then": {
+        "assert_facts": ["confrontation_enabled"]
+      },
+      "statement": "IF the villain is revealed THEN final confrontation becomes possible.",
+      "beginner": "The hero can only face the villain after learning who the villain is.",
+      "source_event": "villain_reveal"
+    },
+    {
+      "id": "R10",
+      "if": {
+        "facts": ["conflict_resolved"]
+      },
+      "then": {
+        "assert_facts": ["ending_enabled"]
+      },
+      "statement": "IF the final confrontation is completed THEN an ending becomes possible.",
+      "beginner": "The story can only end after the big showdown is finished.",
+      "source_event": "final_confrontation"
+    },
+    {
+      "id": "R11",
+      "if": {
+        "facts": ["stakes_raised"],
+        "character_traits": {
+          "villain": ["villain_organization", "villain_unknown"]
+        }
+      },
+      "then": {
+        "assert_facts": ["suspicion_raised"]
+      },
+      "statement": "IF a hidden organization threatens the hero THEN suspicion is raised.",
+      "beginner": "When the enemy is a faceless organization, everyone becomes a suspect - including friends.",
+      "source_event": "villain_threat"
+    },
+    {
+      "id": "R12",
+      "if": {
+        "facts": ["pressure_raised"],
+        "character_traits": {
+          "villain": ["villain_criminal", "villain_creature"]
+        }
+      },
+      "then": {
+        "assert_facts": ["reveal_enabled"]
+      },
+      "statement": "IF a physical predator is cornered by pressure THEN the villain reveal becomes possible.",
+      "beginner": "A creature or criminal leaves traces when it hunts. Pressure forces the mask off.",
+      "source_event": "chase"
+    },
+    {
+      "id": "R13",
+      "if": {
+        "facts": ["secret_known"],
+        "character_traits": {
+          "villain": ["villain_rival"]
+        }
+      },
+      "then": {
+        "assert_facts": ["suspicion_raised"]
+      },
+      "statement": "IF the villain is a rival and a secret surfaces THEN suspicion is raised.",
+      "beginner": "When the enemy was once a friend, every secret makes old friends look guilty.",
+      "source_event": "secret_discovery"
+    },
+    {
+      "id": "R14",
+      "if": {
+        "facts": ["hero_determined"],
+        "character_traits": {
+          "hero": ["soldier", "detective"]
+        }
+      },
+      "then": {
+        "assert_facts": ["confrontation_ready"]
+      },
+      "statement": "IF a trained hero survives a major setback THEN the hero is ready for confrontation.",
+      "beginner": "A trained hero who survives the darkest moment comes out ready for the final fight.",
+      "source_event": "setback"
+    },
+    {
+      "id": "R15",
+      "if": {
+        "facts": ["story_complete"]
+      },
+      "then": {
+        "assert_facts": ["case_closed"]
+      },
+      "statement": "IF the story is complete THEN the case is closed.",
+      "beginner": "When the ending is placed, the story is finished and the case is closed.",
+      "source_event": "happy_ending"
+    }
+  ]
+}

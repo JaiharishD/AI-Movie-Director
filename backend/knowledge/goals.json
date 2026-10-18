@@ -1,0 +1,55 @@
+{
+  "goals": [
+    {
+      "id": "find_missing_person",
+      "label": "Find the missing person",
+      "description": "Someone close to the hero has vanished without a trace.",
+      "genres": ["mystery", "thriller"]
+    },
+    {
+      "id": "expose_conspiracy",
+      "label": "Expose the conspiracy",
+      "description": "The truth is known by few and buried by power.",
+      "genres": ["thriller", "action"]
+    },
+    {
+      "id": "recover_artifact",
+      "label": "Recover the lost artifact",
+      "description": "An object of impossible value has fallen into wrong hands.",
+      "genres": ["adventure", "fantasy"]
+    },
+    {
+      "id": "survive_the_hunt",
+      "label": "Survive the hunt",
+      "description": "The hero is not searching. The hero is being searched for.",
+      "genres": ["horror", "thriller"]
+    },
+    {
+      "id": "prevent_catastrophe",
+      "label": "Prevent the catastrophe",
+      "description": "A countdown exists, and almost nobody believes it.",
+      "genres": ["sci_fi", "action"]
+    },
+    {
+      "id": "break_the_curse",
+      "label": "Break the curse",
+      "description": "An old wrong demands a new answer.",
+      "genres": ["fantasy", "horror"]
+    },
+    {
+      "id": "prove_innocence",
+      "label": "Prove someone's innocence",
+      "description": "The evidence says guilt. The hero says otherwise.",
+      "genres": ["mystery", "sci_fi"]
+    }
+  ],
+  "default_goal_by_genre": {
+    "mystery": "find_missing_person",
+    "thriller": "expose_conspiracy",
+    "adventure": "recover_artifact",
+    "horror": "survive_the_hunt",
+    "sci_fi": "prevent_catastrophe",
+    "fantasy": "break_the_curse",
+    "action": "prevent_catastrophe"
+  }
+}

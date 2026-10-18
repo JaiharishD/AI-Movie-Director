@@ -1,0 +1,297 @@
+{
+  "structural": [
+    {
+      "id": "S1",
+      "type": "all_different",
+      "params": {},
+      "description": "Each story event can be used at most once.",
+      "formal": "ALL-DIFFERENT(scene_1, ..., scene_10)",
+      "beginner": "The same scene cannot happen twice in one movie.",
+      "source": "structural"
+    },
+    {
+      "id": "S2",
+      "type": "phase_order",
+      "params": {},
+      "description": "Story phases must be ordered: setup, then rising, then climax, then resolution.",
+      "formal": "phase(scene_i) <= phase(scene_j) for all i < j",
+      "beginner": "A movie must build: first the setup, then rising tension, then the climax, then the ending. It cannot climax before it starts.",
+      "source": "structural"
+    },
+    {
+      "id": "S3",
+      "type": "scene_phase",
+      "params": {"scene": 1, "phase": "setup"},
+      "description": "Scene 1 must be a setup event.",
+      "formal": "phase(scene_1) = setup",
+      "beginner": "The movie must open with an introduction.",
+      "source": "structural"
+    },
+    {
+      "id": "S4",
+      "type": "scene_phase",
+      "params": {"scene": "last", "phase": "resolution"},
+      "description": "The final scene must be a resolution (ending) event.",
+      "formal": "phase(scene_N) = resolution",
+      "beginner": "The last scene of the movie must be an ending.",
+      "source": "structural"
+    },
+    {
+      "id": "S5",
+      "type": "min_scene",
+      "params": {"event": "villain_reveal", "min": 5},
+      "description": "The villain cannot be revealed before scene 5.",
+      "formal": "scene(villain_reveal) >= 5",
+      "beginner": "The villain's identity must stay hidden through the first act.",
+      "source": "structural"
+    },
+    {
+      "id": "S7",
+      "type": "tag_count_range",
+      "params": {"tag": "ending", "min": 1, "max": 1},
+      "description": "The story must contain exactly one ending event.",
+      "formal": "COUNT(events with tag 'ending') = 1",
+      "beginner": "A movie has one ending - the final scene resolves the story once.",
+      "source": "structural"
+    },
+    {
+      "id": "S6",
+      "type": "min_scene",
+      "params": {"event": "final_confrontation", "min": 6},
+      "description": "The final confrontation cannot occur before scene 6.",
+      "formal": "scene(final_confrontation) >= 6",
+      "beginner": "The showdown cannot happen too early; tension needs time to build.",
+      "source": "structural"
+    }
+  ],
+  "rulebook": [
+    {
+      "id": "N1",
+      "type": "precedence",
+      "params": {"before": "introduction", "after": "investigation", "require_after": true},
+      "description": "The introduction must occur before the investigation.",
+      "formal": "scene(introduction) < scene(investigation)",
+      "beginner": "The story cannot start asking questions before it has introduced its hero.",
+      "source": "rulebook"
+    },
+    {
+      "id": "N2",
+      "type": "precedence",
+      "params": {"before": "evidence_discovery", "after": "villain_reveal", "require_after": true},
+      "description": "Evidence must be discovered before the villain is revealed.",
+      "formal": "scene(evidence_discovery) < scene(villain_reveal)",
+      "beginner": "No unmasking without proof: evidence has to come first.",
+      "source": "rulebook"
+    },
+    {
+      "id": "N3",
+      "type": "precedence",
+      "params": {"before": "villain_reveal", "after": {"tag": "confrontation"}, "require_after": true},
+      "description": "The villain must be revealed before the final confrontation.",
+      "formal": "scene(villain_reveal) < scene(final_confrontation)",
+      "beginner": "The hero must know who the enemy is before facing them.",
+      "source": "rulebook"
+    },
+    {
+      "id": "N4",
+      "type": "precedence",
+      "params": {"before": "final_confrontation", "after": {"tag": "ending"}, "require_after": true},
+      "description": "The climax (final confrontation) must occur before the ending.",
+      "formal": "scene(final_confrontation) < scene(ending)",
+      "beginner": "The movie cannot end before its big showdown.",
+      "source": "rulebook"
+    }
+  ],
+  "user_options": {
+    "hero_must_survive": {
+      "type": "forbid_event",
+      "params": {"event": "tragic_ending"},
+      "description": "Hero must survive: the tragic ending is forbidden.",
+      "formal": "tragic_ending NOT IN story",
+      "beginner": "No matter what happens, the hero walks out alive."
+    },
+    "villain_hidden_later": {
+      "type": "min_scene",
+      "params": {"event": "villain_reveal", "min": 6},
+      "description": "The villain must remain hidden until later (reveal at scene 6 or later).",
+      "formal": "scene(villain_reveal) >= 6",
+      "beginner": "Keep the audience guessing about the villain even longer."
+    },
+    "twist_required": {
+      "type": "require_tag_count",
+      "params": {"tag": "twist", "count": 1},
+      "description": "At least one major twist is required.",
+      "formal": "COUNT(events with tag 'twist') >= 1",
+      "beginner": "The story needs at least one moment that flips what you believed."
+    },
+    "include_chase": {
+      "type": "require_event",
+      "params": {"event": "chase"},
+      "description": "A chase scene is required.",
+      "formal": "chase IN story",
+      "beginner": "Somewhere in the movie, someone must run for their life."
+    },
+    "include_betrayal": {
+      "type": "require_event",
+      "params": {"event": "betrayal"},
+      "description": "A betrayal is required.",
+      "formal": "betrayal IN story",
+      "beginner": "Someone the hero trusts must turn on them."
+    },
+    "include_investigation": {
+      "type": "require_event",
+      "params": {"event": "investigation"},
+      "description": "An investigation is required.",
+      "formal": "investigation IN story",
+      "beginner": "The hero must actively dig for answers."
+    },
+    "include_discovery": {
+      "type": "require_tag_count",
+      "params": {"tag": "discovery", "count": 1},
+      "description": "A discovery (evidence or secret) is required.",
+      "formal": "COUNT(events with tag 'discovery') >= 1",
+      "beginner": "The hero must find something that changes the case."
+    },
+    "include_final_confrontation": {
+      "type": "require_event",
+      "params": {"event": "final_confrontation"},
+      "description": "A final confrontation is required.",
+      "formal": "final_confrontation IN story",
+      "beginner": "The story must end with the hero facing the villain directly."
+    },
+    "climax_before_ending": {
+      "type": "precedence",
+      "params": {"before": "final_confrontation", "after": {"tag": "ending"}, "require_after": true},
+      "description": "The climax must occur before the ending.",
+      "formal": "scene(final_confrontation) < scene(ending)",
+      "beginner": "No ending before the showdown."
+    },
+    "evidence_before_reveal": {
+      "type": "precedence",
+      "params": {"before": "evidence_discovery", "after": "villain_reveal", "require_after": true},
+      "description": "Evidence must appear before the villain reveal.",
+      "formal": "scene(evidence_discovery) < scene(villain_reveal)",
+      "beginner": "Proof first, then the unmasking."
+    }
+  },
+  "genre_rules": {
+    "mystery": [
+      {
+        "type": "require_event",
+        "params": {"event": "investigation"},
+        "description": "Genre (Mystery): an investigation is required.",
+        "beginner": "A mystery without investigation is not a mystery."
+      },
+      {
+        "type": "require_tag_count",
+        "params": {"tag": "discovery", "count": 1},
+        "description": "Genre (Mystery): at least one discovery is required.",
+        "beginner": "The detective must find something."
+      }
+    ],
+    "thriller": [
+      {
+        "type": "require_event",
+        "params": {"event": "villain_threat"},
+        "description": "Genre (Thriller): a direct villain threat is required.",
+        "beginner": "The villain must personally threaten the hero."
+      },
+      {
+        "type": "require_one_of",
+        "params": {"events": ["chase", "betrayal"]},
+        "description": "Genre (Thriller): a chase or a betrayal is required.",
+        "beginner": "Thrillers need at least one heart-pounding or trust-shattering moment."
+      }
+    ],
+    "adventure": [
+      {
+        "type": "require_event",
+        "params": {"event": "chase"},
+        "description": "Genre (Adventure): a chase is required.",
+        "beginner": "Adventure means movement - someone must be pursued."
+      },
+      {
+        "type": "require_tag_count",
+        "params": {"tag": "discovery", "count": 1},
+        "description": "Genre (Adventure): at least one discovery is required.",
+        "beginner": "There must be a treasure or secret to find."
+      }
+    ],
+    "horror": [
+      {
+        "type": "require_event",
+        "params": {"event": "setback"},
+        "description": "Genre (Horror): a major setback is required.",
+        "beginner": "Horror must take something away from the hero."
+      },
+      {
+        "type": "require_event",
+        "params": {"event": "villain_threat"},
+        "description": "Genre (Horror): a villain threat is required.",
+        "beginner": "The threat must make itself felt early."
+      }
+    ],
+    "sci_fi": [
+      {
+        "type": "require_event",
+        "params": {"event": "secret_discovery"},
+        "description": "Genre (Sci-Fi): a hidden secret (revelation) is required.",
+        "beginner": "Science fiction hinges on a hidden truth about the world."
+      }
+    ],
+    "fantasy": [
+      {
+        "type": "require_one_of",
+        "params": {"events": ["chase", "secret_discovery"]},
+        "description": "Genre (Fantasy): a chase or a hidden secret is required.",
+        "beginner": "Fantasy needs wonder: a pursuit or a revelation."
+      },
+      {
+        "type": "require_event",
+        "params": {"event": "villain_threat"},
+        "description": "Genre (Fantasy): a villain threat is required.",
+        "beginner": "Dark forces must announce themselves."
+      }
+    ],
+    "action": [
+      {
+        "type": "require_event",
+        "params": {"event": "chase"},
+        "description": "Genre (Action): a chase is required.",
+        "beginner": "An action movie must move fast at least once."
+      },
+      {
+        "type": "require_event",
+        "params": {"event": "final_confrontation"},
+        "description": "Genre (Action): a final confrontation is required.",
+        "beginner": "Action ends with a head-on clash."
+      }
+    ]
+  },
+  "endings": {
+    "happy": {
+      "type": "require_event",
+      "params": {"event": "happy_ending"},
+      "description": "Ending (Happy): the story must end with a happy resolution.",
+      "beginner": "The producer asked for a happy ending."
+    },
+    "tragic": {
+      "type": "require_event",
+      "params": {"event": "tragic_ending"},
+      "description": "Ending (Tragic): the story must end with a tragic resolution.",
+      "beginner": "The producer asked for a tragic ending."
+    },
+    "twist": {
+      "type": "require_event",
+      "params": {"event": "twist_ending"},
+      "description": "Ending (Twist): the story must end with a twist.",
+      "beginner": "The final scene must reframe the whole story."
+    },
+    "open": {
+      "type": "require_event",
+      "params": {"event": "open_ending"},
+      "description": "Ending (Open-ended): the story must end without full closure.",
+      "beginner": "Some questions must remain open when the credits roll."
+    }
+  }
+}
