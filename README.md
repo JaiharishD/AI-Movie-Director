@@ -17,7 +17,7 @@ The user acts as the **Producer** (choosing genre, hero, villain, goal, ending t
    - Forward checking prunes conflicting events early to prevent dead ends before exploring deeper levels.
 
 3. **Forward-Chaining Rule Engine**
-   - Deductive reasoning based on world rules and character states (hero_alive, climax_reached, secret_revealed, etc.) to trigger plot developments and enforce causality.
+   - Deductive reasoning based on world rules and character states (`hero_alive`, `climax_reached`, `secret_revealed`, etc.) to trigger plot developments and enforce causality.
 
 4. **Heuristic Evaluation Function**
    - Multi-factor heuristic scoring evaluates candidate stories across narrative arc, thematic alignment, pacing curve, and character conflict.
@@ -29,7 +29,9 @@ The user acts as the **Producer** (choosing genre, hero, villain, goal, ending t
 
 ## Project Structure
 
-`
+```text
+AI-Movie-Director/
+│
 ├── backend/
 │   ├── ai/
 │   │   ├── backtracking.py     # Backtracking search + Forward Checking
@@ -43,21 +45,22 @@ The user acts as the **Producer** (choosing genre, hero, villain, goal, ending t
 │   ├── models/                 # Pydantic state & constraint models
 │   ├── tests/                  # Pytest unit & pipeline test suite
 │   └── main.py                 # FastAPI app + SSE streaming endpoints
-├── frontend/
-│   ├── src/
-│   │   ├── pages/              # Home, Director's Room, Final Movie, How It Works
-│   │   ├── store.tsx           # Global state management
-│   │   ├── playback.ts         # SSE event replay & timeline control
-│   │   └── index.css           # Cinephile dark-themed styling
-│   └── vite.config.ts
-└── README.md
-`
+│
+└── frontend/
+    ├── src/
+    │   ├── pages/              # Home, Director's Room, Final Movie, How It Works
+    │   ├── store.tsx           # Global state management
+    │   ├── playback.ts         # SSE event replay & timeline control
+    │   └── index.css           # Cinephile dark-themed styling
+    └── vite.config.ts
+```
 
 ---
 
 ## Getting Started
 
 ### Prerequisites
+
 - **Python 3.10+**
 - **Node.js 18+** and **npm**
 
@@ -65,56 +68,63 @@ The user acts as the **Producer** (choosing genre, hero, villain, goal, ending t
 
 ### 1. Backend Setup
 
-From the root directory:
+From the root project directory:
 
-1. Create and activate a Python virtual environment (optional but recommended):
-   `ash
-   python -m venv .venv
-   # Windows PowerShell:
-   .venv\Scripts\Activate.ps1
-   # macOS/Linux:
-   source .venv/bin/activate
-   `
+**Create and activate a virtual environment:**
+```bash
+python -m venv .venv
+```
 
-2. Install backend dependencies:
-   `ash
-   pip install fastapi uvicorn pydantic pytest anyio
-   `
+- **Windows PowerShell:**
+  ```powershell
+  .venv\Scripts\Activate.ps1
+  ```
+- **macOS / Linux:**
+  ```bash
+  source .venv/bin/activate
+  ```
 
-3. Run the backend server:
-   `ash
-   uvicorn backend.main:app --port 8001 --reload
-   `
-   The backend API will run at http://localhost:8001.
+**Install dependencies:**
+```bash
+pip install fastapi uvicorn pydantic pytest anyio
+```
 
-4. Run backend tests:
-   `ash
-   pytest
-   `
+**Run the backend server:**
+```bash
+uvicorn backend.main:app --port 8001 --reload
+```
+> The API will be live at `http://localhost:8001`.
+
+**Run tests:**
+```bash
+pytest
+```
 
 ---
 
 ### 2. Frontend Setup
 
-1. Open a new terminal and navigate to rontend:
-   `ash
-   cd frontend
-   `
+In a new terminal window:
 
-2. Install dependencies:
-   `ash
-   npm install
-   `
+**Navigate to the frontend folder:**
+```bash
+cd frontend
+```
 
-3. Start the Vite development server:
-   `ash
-   npm run dev
-   `
-   The frontend web application will run at http://localhost:5173.
+**Install dependencies:**
+```bash
+npm install
+```
+
+**Run the development server:**
+```bash
+npm run dev
+```
+> The web application will be live at `http://localhost:5173`.
 
 ---
 
-## Features
+## Key Features
 
 - **Producer Controls**: Configure genre, characters, pacing, and story requirements.
 - **Director's Control Room**: Live visualization of the search tree, decisions, dead ends, and rule engine deductions via Server-Sent Events (SSE).
