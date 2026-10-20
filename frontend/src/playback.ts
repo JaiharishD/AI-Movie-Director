@@ -104,7 +104,20 @@ class Playback {
 
   // ---- controls --------------------------------------------------
   play() {
-    if (this.state === "done" || this.state === "playing") return;
+    if (this.state === "playing") return;
+    if (this.state === "done" || this.head >= this.all.length) {
+      this.head = 0;
+    }
+    this.state = "playing";
+    this.lastTick = performance.now();
+    this.schedule();
+    this.notify();
+  }
+
+  rewind() {
+    if (this.timer) window.clearTimeout(this.timer);
+    this.timer = null;
+    this.head = 0;
     this.state = "playing";
     this.lastTick = performance.now();
     this.schedule();

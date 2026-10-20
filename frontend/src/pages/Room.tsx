@@ -47,9 +47,13 @@ export default function Room() {
 
   const [inspectNode, setInspectNode] = useState<StreamEvent | null>(null);
   const [drawer, setDrawer] = useState(false);
-  const [, setWhy] = useState<string | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
   const [briefTab, setBriefTab] = useState<"brief" | "constraints">("brief");
   const consoleRef = useRef<HTMLDivElement>(null);
+  const storyboardRef = useRef<HTMLDivElement>(null);
+  const consoleUserScrolledRef = useRef(false);
+  const storyboardUserScrolledRef = useRef(false);
+  const [isBackToSearch, setIsBackToSearch] = useState(false);
 
   const events = snap.events;
   const elapsed = events.length * 340;
@@ -186,18 +190,47 @@ export default function Room() {
     };
   }, [events]);
 
+  // Handle scroll events on console: detect if user scrolled away from bottom
+  const onConsoleScroll = () => {
+    const el = consoleRef.current;
+    if (!el) return;
+    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    consoleUserScrolledRef.current = !isNearBottom;
+  };
+
+  // Handle scroll events on storyboard: detect if user scrolled away from bottom
+  const onStoryboardScroll = () => {
+    const el = storyboardRef.current;
+    if (!el) return;
+    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    storyboardUserScrolledRef.current = !isNearBottom;
+  };
+
+  // Auto-scroll console: only scroll down if user hasn't scrolled up
   useEffect(() => {
-    if (consoleRef.current) consoleRef.current.scrollTop = consoleRef.current.scrollHeight;
+    const el = consoleRef.current;
+    if (el && !consoleUserScrolledRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [events.length]);
+
+  // Auto-scroll storyboard: only scroll down if user hasn't scrolled up
+  useEffect(() => {
+    const el = storyboardRef.current;
+    if (el && !storyboardUserScrolledRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [events.length]);
 
   // When playback reaches the end of the real event stream, switch to the
-  // candidate evaluation view (phase transitions are playback-driven).
+  // candidate evaluation view automatically.
   useEffect(() => {
     if (snap.state === "done" && result && phase === "directing" && events.length > 0) {
+      if (isBackToSearch) return;
       const sawSearchStart = events.some((e) => e.type === "SEARCH_STARTED");
       if (sawSearchStart) setPhase("evaluating");
     }
-  }, [snap.state, result, phase, events]);
+  }, [snap.state, result, phase, events, isBackToSearch, setPhase]);
 
   // ---------- actions ----------
   const direct = async () => {
@@ -206,11 +239,28 @@ export default function Room() {
       cacheSetRunId(id);
       setRunId(id);
       setUnsat(false);
+      setIsBackToSearch(false);
+      consoleUserScrolledRef.current = false;
+      storyboardUserScrolledRef.current = false;
       setPhase("directing");
       playback.newRun(id);
     } catch (e: any) {
       setWhy(`Could not reach the backend: ${e.message}`);
     }
+  };
+
+  const onRewatch = () => {
+    setIsBackToSearch(false);
+    consoleUserScrolledRef.current = false;
+    storyboardUserScrolledRef.current = false;
+    setPhase("directing");
+    playback.rewind();
+  };
+
+  const onBackToSearch = () => {
+    setIsBackToSearch(true);
+    playback.pause();
+    setPhase("directing");
   };
 
   const onStop = () => {
@@ -312,7 +362,7 @@ export default function Room() {
                 <span className="tcb-icon">⏸</span> PAUSE
               </button>
             ) : snap.state === ("done" as any) ? (
-              <button className="btn tcb-btn tcb-btn-done" onClick={() => playback.play()}>
+              <button className="btn tcb-btn tcb-btn-done" onClick={onRewatch}>
                 <span className="tcb-icon">↻</span> REWATCH
               </button>
             ) : (
@@ -427,13 +477,25 @@ export default function Room() {
             <span className="panel-title-text">
               {showEval ? "CANDIDATE EVALUATION" : "LIVE STORYBOARD — STORY SEARCH"}
             </span>
-            {showEval && result && (
-              <button
-                className="btn panel-edit-btn"
-                onClick={() => setPhase("directing")}
-              >
-                ← BACK TO SEARCH
-              </button>
+            {result && (
+              showEval ? (
+                <button
+                  className="btn panel-edit-btn"
+                  onClick={onBackToSearch}
+                >
+                  ← BACK TO SEARCH
+                </button>
+              ) : isBackToSearch ? (
+                <button
+                  className="btn panel-edit-btn"
+                  onClick={() => {
+                    setIsBackToSearch(false);
+                    setPhase("evaluating");
+                  }}
+                >
+                  CANDIDATE EVALUATION →
+                </button>
+              ) : null
             )}
           </div>
 
@@ -455,6 +517,8 @@ export default function Room() {
                 view={view}
                 onInspect={setInspectNode}
                 phase={phase}
+                storyboardRef={storyboardRef}
+                onScroll={onStoryboardScroll}
               />
               {view.lastBacktrack && (
                 <div className="backtrack-notice">
@@ -478,7 +542,7 @@ export default function Room() {
             </button>
           </div>
 
-          <div className="console" ref={consoleRef}>
+          <div className="console" ref={consoleRef} onScroll={onConsoleScroll}>
             {events.length === 0 && <div className="console-empty">— waiting for the AI director —</div>}
             {events.map((ev) => {
               const [cls, text, reason] = consoleLine(ev);
@@ -554,6 +618,7 @@ export default function Room() {
       {/* ==================== OVERLAYS ==================== */}
       {inspectNode && <NodeModal ev={inspectNode} onClose={() => setInspectNode(null)} />}
       {drawer && <Inspector onClose={() => setDrawer(false)} />}
+      {why && <WhyModal topic={why} onClose={() => setWhy(null)} />}
     </div>
   );
 
@@ -594,7 +659,7 @@ export default function Room() {
     );
   }
 
-  function Storyboard({ view, onInspect, phase }: any) {
+  function Storyboard({ view, onInspect, phase, storyboardRef, onScroll }: any) {
     if (phase === "brief") {
       return (
         <div className="storyboard-empty">
@@ -614,7 +679,7 @@ export default function Room() {
       );
     }
     return (
-      <div className="storyboard">
+      <div className="storyboard" ref={storyboardRef} onScroll={onScroll}>
         <CurrentPathStrip
           path={view.currentPath}
           backtrackPath={view.lastBacktrackPath}
@@ -766,6 +831,44 @@ export default function Room() {
             {Object.entries(n.assignment ?? {}).map(([s, v]) => `s${s}:${v}`).join("  →  ")}
           </div>
           <button className="btn" style={{ marginTop: 14 }} onClick={onClose}>CLOSE</button>
+        </div>
+      </div>
+    );
+  }
+
+  function WhyModal({ topic, onClose }: { topic: string; onClose: () => void }) {
+    const isBacktracking = topic === "backtracking";
+    return (
+      <div className="overlay" onClick={onClose}>
+        <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+          <div className="kicker mono tiny amber" style={{ letterSpacing: "0.14em", marginBottom: 6 }}>
+            {isBacktracking ? "ALGORITHM EXPLANATION · BACKTRACKING" : "ALGORITHM EXPLANATION"}
+          </div>
+          <h2 className="serif" style={{ fontSize: "1.4rem", margin: "4px 0 14px 0" }}>
+            {isBacktracking ? "Why Does Backtracking Happen?" : "Algorithm Mechanics"}
+          </h2>
+
+          <div style={{ marginBottom: 14, background: "var(--surface2)", padding: "12px 14px", borderRadius: "4px", border: "1px solid var(--line)" }}>
+            <div className="tiny mono dim" style={{ letterSpacing: "0.08em", marginBottom: 4, textTransform: "uppercase" }}>
+              Simple Explanation
+            </div>
+            <p className="small" style={{ margin: 0, color: "var(--ivory)", lineHeight: 1.5 }}>
+              The AI reached a story choice that breaks a rule, so it goes back to its previous choice and tries another option.
+            </p>
+          </div>
+
+          <div style={{ marginBottom: 16, background: "var(--surface2)", padding: "12px 14px", borderRadius: "4px", border: "1px solid var(--line)" }}>
+            <div className="tiny mono dim" style={{ letterSpacing: "0.08em", marginBottom: 4, textTransform: "uppercase" }}>
+              Technical Explanation
+            </div>
+            <p className="small muted" style={{ margin: 0, lineHeight: 1.5 }}>
+              Depth-first CSP search with constraint checking. When the domain of future scene variables is wiped out or a precedence / rule gate fails, the search tree prunes this branch, restores previous variable domains via forward checking, and backtracks to explore alternative assignments.
+            </p>
+          </div>
+
+          <button className="btn primary" onClick={onClose}>
+            GOT IT
+          </button>
         </div>
       </div>
     );

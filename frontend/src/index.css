@@ -758,7 +758,8 @@ button { font-family: var(--sans); }
   flex-direction: column;
   gap: 4px;
   overflow-y: auto;
-  max-height: calc(100vh - 320px);
+  height: 480px;
+  max-height: calc(100vh - 310px);
   padding: 2px;
 }
 
@@ -1083,7 +1084,8 @@ button { font-family: var(--sans); }
   line-height: 1.6;
   padding: 8px 10px;
   overflow-y: auto;
-  max-height: calc(100vh - 380px);
+  height: 480px;
+  max-height: calc(100vh - 310px);
 }
 
 .console-empty {
