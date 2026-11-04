@@ -58,6 +58,13 @@ class BacktrackingSearch:
             "status": "root", "reason": "", "constraint_id": None, "children": [],
             "order": 0,
         }
+        self.emit("STATE_CREATED", {
+            "node": self.nodes[0],
+            "parent": None,
+            "assignment": {},
+            "constraints": [],
+            "stats": self.stats.to_dict(),
+        })
         self._next_node_id = 1
 
         self._search(

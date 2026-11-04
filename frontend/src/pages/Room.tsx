@@ -4,6 +4,7 @@ import { playback, type PlaybackSnapshot } from "../playback";
 import { setRunId as cacheSetRunId } from "../streamCache";
 import { startRun } from "../api";
 import Inspector from "./Inspector";
+import SearchTree from "../components/SearchTree";
 import type { SearchNode, StreamEvent } from "../types-extra";
 
 const CONSTRAINT_SHORT: Record<string, string> = {
@@ -32,7 +33,7 @@ interface SceneStep {
 export default function Room() {
   const {
     request, meta, setRunId, result, unsat, setUnsat,
-    phase, setPhase, runNo,
+    phase, setPhase, runNo, setPage,
   } = useStore();
 
   const [snap, dispatchSnap] = useReducer(
@@ -45,14 +46,11 @@ export default function Room() {
     return () => { unsub(); };
   }, []);
 
-  const [inspectNode, setInspectNode] = useState<StreamEvent | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
   const [briefTab, setBriefTab] = useState<"brief" | "constraints">("brief");
   const consoleRef = useRef<HTMLDivElement>(null);
-  const storyboardRef = useRef<HTMLDivElement>(null);
   const consoleUserScrolledRef = useRef(false);
-  const storyboardUserScrolledRef = useRef(false);
   const [isBackToSearch, setIsBackToSearch] = useState(false);
 
   const events = snap.events;
@@ -77,8 +75,25 @@ export default function Room() {
     let heuristicRows: { label: string; score: number | null; components: { component: string; earned: number; max: number }[] }[] = [];
     let selected: { label: string; score: number; reason: string; title: string } | null = null;
 
+    let candidateLeaves = new Map<string, number>();
+
     const statusOf = new Map<number, NodeStatus>();
     const failInfo = new Map<number, { id: string; reason: string }>();
+
+    // Seed root state #0 so it is always present
+    nodes.set(0, {
+      id: 0,
+      parent: null,
+      scene: 0,
+      value: "START",
+      depth: 0,
+      status: "root",
+      reason: "",
+      constraint_id: null,
+      children: [],
+      order: 0,
+    });
+    statusOf.set(0, "root");
 
     for (const ev of events) {
       const d = ev.data ?? {};
@@ -117,9 +132,13 @@ export default function Room() {
           trying = d.trying;
           break;
         case "CANDIDATE_COMPLETED": {
-          statusOf.set(d.node as number, "candidate");
+          const nid = d.node as number;
+          statusOf.set(nid, "candidate");
           candidate = d.candidate;
           candidates = [...candidates, d.candidate];
+          if (d.candidate?.label) {
+            candidateLeaves.set(d.candidate.label, nid);
+          }
           break;
         }
         case "CONSTRAINT_CHECK":
@@ -177,9 +196,16 @@ export default function Room() {
       treeRows.push({ scene, nodes: byScene.get(scene)! });
     }
 
-    // final path = the chosen candidate's node chain (kept visible after eval)
+    // final path = trace chosen candidate's entire node chain back to root (kept visible in gold)
     let finalPath: number[] = [];
-    if (selected && candidate) {
+    if (selected && candidateLeaves.has(selected.label)) {
+      let curId: number | null = candidateLeaves.get(selected.label)!;
+      while (curId != null && nodes.has(curId)) {
+        finalPath.unshift(curId);
+        const p: number | null = nodes.get(curId)?.parent ?? null;
+        curId = p;
+      }
+    } else if (selected && candidate) {
       for (const [id, st] of statusOf) if (st === "candidate") finalPath.push(id);
     }
 
@@ -198,13 +224,6 @@ export default function Room() {
     consoleUserScrolledRef.current = !isNearBottom;
   };
 
-  // Handle scroll events on storyboard: detect if user scrolled away from bottom
-  const onStoryboardScroll = () => {
-    const el = storyboardRef.current;
-    if (!el) return;
-    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    storyboardUserScrolledRef.current = !isNearBottom;
-  };
 
   // Auto-scroll console: only scroll down if user hasn't scrolled up
   useEffect(() => {
@@ -214,13 +233,6 @@ export default function Room() {
     }
   }, [events.length]);
 
-  // Auto-scroll storyboard: only scroll down if user hasn't scrolled up
-  useEffect(() => {
-    const el = storyboardRef.current;
-    if (el && !storyboardUserScrolledRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [events.length]);
 
   // When playback reaches the end of the real event stream, switch to the
   // candidate evaluation view automatically.
@@ -241,7 +253,6 @@ export default function Room() {
       setUnsat(false);
       setIsBackToSearch(false);
       consoleUserScrolledRef.current = false;
-      storyboardUserScrolledRef.current = false;
       setPhase("directing");
       playback.newRun(id);
     } catch (e: any) {
@@ -252,7 +263,6 @@ export default function Room() {
   const onRewatch = () => {
     setIsBackToSearch(false);
     consoleUserScrolledRef.current = false;
-    storyboardUserScrolledRef.current = false;
     setPhase("directing");
     playback.rewind();
   };
@@ -271,6 +281,7 @@ export default function Room() {
   const onReveal = () => {
     playback.jumpToEnd();
     setPhase("complete");
+    setPage("final");
   };
 
   // ---------- derived flags ----------
@@ -512,23 +523,10 @@ export default function Room() {
           {showEval && result ? (
             <CandidateEval />
           ) : (
-            <>
-              <Storyboard
-                view={view}
-                onInspect={setInspectNode}
-                phase={phase}
-                storyboardRef={storyboardRef}
-                onScroll={onStoryboardScroll}
-              />
-              {view.lastBacktrack && (
-                <div className="backtrack-notice">
-                  <b className="amber">↶ BACKTRACK</b> — abandoned state #{view.lastBacktrack.from}, returned to
-                  decision point #{view.lastBacktrack.to}.
-                  {view.trying && <>Now trying <b>{view.trying}</b>.</>}
-                  <div className="backtrack-reason">{view.lastBacktrack.reason}</div>
-                </div>
-              )}
-            </>
+            <SearchTree
+              view={view}
+              phase={phase}
+            />
           )}
 
         </div>
@@ -616,7 +614,6 @@ export default function Room() {
       </div>
 
       {/* ==================== OVERLAYS ==================== */}
-      {inspectNode && <NodeModal ev={inspectNode} onClose={() => setInspectNode(null)} />}
       {drawer && <Inspector onClose={() => setDrawer(false)} />}
       {why && <WhyModal topic={why} onClose={() => setWhy(null)} />}
     </div>
@@ -624,129 +621,7 @@ export default function Room() {
 
   // ---------- local sub-components (closures over state) ----------
 
-  function CurrentPathStrip({ path, backtrackPath, trying, selected }: any) {
-    if (!path.length && !backtrackPath.length) return null;
-    const showing = backtrackPath.length ? backtrackPath : path;
-    const abandonedTip = backtrackPath.length ? backtrackPath[backtrackPath.length - 1] : null;
-    return (
-      <div className="cpath">
-        <div className="cpath-label">CURRENT PATH</div>
-        <div className="cpath-row">
-          {showing.map((id: number, i: number) => {
-            const n = view.nodes.get(id);
-            const isBacktrackTip = id === abandonedTip;
-            const isFinal = selected ? view.finalPath.includes(id) : false;
-            const isTrying = trying && i === showing.length - 1 && n?.value === trying;
-            let cls = "cstep";
-            if (isTrying) cls += " cstep-trying";
-            else if (isBacktrackTip) cls += " cstep-abandoned";
-            else if (isFinal) cls += " cstep-final";
-            else if (i === showing.length - 1) cls += " cstep-current";
-            return (
-              <span key={id} className={cls}>
-                <span className="cstep-sc">SC {String(n?.scene ?? "?").padStart(2, "0")}</span>
-                <span className="cstep-ev">{n?.value ?? "…"}</span>
-                {isTrying && <span className="cstep-arrow">→</span>}
-                {isBacktrackTip && <span className="cstep-bt">↶</span>}
-              </span>
-            );
-          })}
-        </div>
-        {trying && path.length === 0 && (
-          <div className="cpath-hint">trying alternative: <b>{trying}</b></div>
-        )}
-      </div>
-    );
-  }
 
-  function Storyboard({ view, onInspect, phase, storyboardRef, onScroll }: any) {
-    if (phase === "brief") {
-      return (
-        <div className="storyboard-empty">
-          <div className="storyboard-empty-icon">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <rect x="2" y="2" width="20" height="20" rx="2" />
-              <path d="M7 2v20M17 2v20M2 7h20M2 17h20" />
-            </svg>
-          </div>
-          <div className="storyboard-empty-text serif">
-            The storyboard will be built here — live — by the search.
-          </div>
-          <div className="storyboard-empty-hint tiny dim">
-            Press ▶ DIRECT MOVIE. Use STEP to advance one algorithm event at a time.
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className="storyboard" ref={storyboardRef} onScroll={onScroll}>
-        <CurrentPathStrip
-          path={view.currentPath}
-          backtrackPath={view.lastBacktrackPath}
-          trying={view.trying}
-          selected={view.selected}
-        />
-        <div className="beat">
-          <div className="scene-no">START</div>
-          <div className="connector">↓</div>
-          <div className="beat-col">
-            <button className="scard scard-root" style={{ cursor: "default" }}>
-              <div className="scard-head">
-                <span className="scard-ev">A STORY BEGINS</span>
-                <span className="scard-conf">root state</span>
-              </div>
-            </button>
-          </div>
-        </div>
-        {view.treeRows.map((row: any) => (
-          <div key={row.scene} className="beat">
-            <div className="scene-no">SC {String(row.scene).padStart(2, "0")}</div>
-            <div className="connector">
-              {row.nodes.some((n: SearchNode) => {
-                const st = view.statusOf.get(n.id);
-                return st === "active" || st === "candidate";
-              }) ? "↓" : "·"}
-            </div>
-            <div className="beat-col">
-              <div className="tree-row">
-                {row.nodes.map((n: SearchNode) => {
-                  const st = view.statusOf.get(n.id);
-                  const isFinal = view.finalPath.includes(n.id);
-                  let cls: string;
-                  if (isFinal) {
-                    cls = "tnode tnode-final";
-                  } else if (st === "rejected" || st === "dead_end") {
-                    cls = "tnode tnode-rejected";
-                  } else if (st === "candidate") {
-                    cls = "tnode tnode-candidate";
-                  } else if (st === "active") {
-                    cls = "tnode tnode-current";
-                  } else if (st === "exhausted") {
-                    cls = "tnode tnode-exhausted";
-                  } else {
-                    cls = "tnode";
-                  }
-                  return (
-                    <button
-                      key={n.id}
-                      className={cls}
-                      onClick={() => onInspect({ seq: n.id, type: "STATE_CREATED", data: { node: n, constraints: view.constraints } })}
-                      title={view.failInfo.get(n.id)?.reason ?? n.value}
-                    >
-                      {n.value}
-                      {(st === "rejected" || st === "dead_end") && <span className="tnode-x">✕</span>}
-                      {st === "candidate" && <span className="tnode-star">★</span>}
-                      {isFinal && <span className="tnode-gold">◆</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
 
   function CandidateEval() {
     const [open, setOpen] = useState<string | null>(null);
@@ -806,35 +681,7 @@ export default function Room() {
     );
   }
 
-  function NodeModal({ ev, onClose }: { ev: StreamEvent; onClose: () => void }) {
-    const n = ev.data.node as SearchNode;
-    const fail = view.failInfo.get(n.id);
-    return (
-      <div className="overlay" onClick={onClose}>
-        <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <h2 className="serif">{String(n.value ?? "root").toUpperCase()}</h2>
-          <p className="muted small">
-            state #{n.id} · scene {n.scene} · depth {n.depth} · status{" "}
-            <b className={fail ? "bad" : "ok"}>{view.statusOf.get(n.id)}</b>
-          </p>
-          {fail && (
-            <>
-              <div className="panel-title">CONSTRAINT EVALUATION</div>
-              <p className="bad mono small">{fail.id}: {fail.reason}</p>
-            </>
-          )}
-          {!fail && (
-            <p className="ok small">This state passed every applicable constraint and forward checking.</p>
-          )}
-          <div className="panel-title" style={{ marginTop: 12 }}>ASSIGNMENT SO FAR</div>
-          <div className="mono tiny muted">
-            {Object.entries(n.assignment ?? {}).map(([s, v]) => `s${s}:${v}`).join("  →  ")}
-          </div>
-          <button className="btn" style={{ marginTop: 14 }} onClick={onClose}>CLOSE</button>
-        </div>
-      </div>
-    );
-  }
+
 
   function WhyModal({ topic, onClose }: { topic: string; onClose: () => void }) {
     const isBacktracking = topic === "backtracking";
