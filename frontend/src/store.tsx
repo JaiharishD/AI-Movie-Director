@@ -23,7 +23,7 @@ interface Store {
   runId: string | null;
   setRunId: (id: string) => void;
   result: RunResult | null;
-  setResult: (r: RunResult) => void;
+  setResult: (r: RunResult | null) => void;
   unsat: boolean;
   setUnsat: (b: boolean) => void;
   phase: Phase;
@@ -57,8 +57,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [runNo, setRunNo] = useState(1);
 
   const setRunId = (id: string) => {
-    sessionStorage.setItem("runId", id);
-    setRunIdState(id || null);
+    if (id) {
+      sessionStorage.setItem("runId", id);
+      setRunIdState(id);
+    } else {
+      sessionStorage.removeItem("runId");
+      setRunIdState(null);
+    }
   };
 
   const value = useMemo<Store>(

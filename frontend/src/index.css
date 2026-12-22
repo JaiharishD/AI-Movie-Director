@@ -800,6 +800,206 @@ button { font-family: var(--sans); }
   font-size: 0.8rem;
 }
 
+.tree-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+.tree-zoom-display {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--gold);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 3px 7px;
+  min-width: 44px;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s ease;
+}
+
+.tree-zoom-display:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.tree-btn-gold {
+  border-color: rgba(212, 175, 106, 0.4) !important;
+  color: var(--gold) !important;
+  background: rgba(212, 175, 106, 0.08) !important;
+}
+
+.tree-btn-gold:hover {
+  border-color: var(--gold) !important;
+  background: rgba(212, 175, 106, 0.16) !important;
+}
+
+.tree-btn-active {
+  border-color: var(--amber) !important;
+  color: var(--amber) !important;
+  background: var(--amber-soft) !important;
+}
+
+.tree-follow-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tree-follow-active {
+  border-color: var(--green) !important;
+  color: var(--green) !important;
+  background: rgba(127, 166, 106, 0.1) !important;
+}
+
+.tree-follow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.tree-follow-active .tree-follow-dot {
+  background: var(--green);
+}
+
+/* Floating Follow Chip when user paused tracking */
+.tree-floating-follow-chip {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(20, 16, 12, 0.94);
+  border: 1px solid var(--amber);
+  border-radius: 20px;
+  padding: 4px 12px 4px 10px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  animation: slideDownFade 0.25s ease;
+}
+
+.tree-floating-follow-chip:hover {
+  background: rgba(28, 22, 16, 0.98);
+  border-color: var(--gold);
+}
+
+@keyframes slideDownFade {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.tfc-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.tfc-text {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--ivory);
+  letter-spacing: 0.03em;
+}
+
+.tfc-resume-btn {
+  padding: 2px 8px;
+  font-size: 0.66rem;
+  font-family: var(--mono);
+  font-weight: 600;
+  background: var(--amber);
+  color: #0c0b09;
+  border: none;
+  border-radius: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tfc-resume-btn:hover {
+  background: var(--gold);
+}
+
+/* Minimap / Radar */
+.tree-minimap-container {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 175px;
+  height: 110px;
+  background: rgba(14, 12, 10, 0.94);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius);
+  overflow: hidden;
+  z-index: 9;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+  display: flex;
+  flex-direction: column;
+}
+
+.tree-minimap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 8px;
+  background: rgba(0, 0, 0, 0.4);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+
+.tree-minimap-close {
+  background: none;
+  border: none;
+  color: var(--dim);
+  cursor: pointer;
+  font-size: 0.7rem;
+  padding: 0 2px;
+}
+
+.tree-minimap-close:hover {
+  color: var(--ivory);
+}
+
+.tree-minimap-canvas {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  position: relative;
+}
+
+.tree-minimap-viewfinder {
+  fill: rgba(232, 163, 61, 0.16);
+  stroke: var(--amber);
+  stroke-width: 1.2;
+  rx: 2px;
+  cursor: grab;
+}
+
+.tree-minimap-viewfinder:active {
+  cursor: grabbing;
+}
+
 .tree-toggle {
   display: inline-flex;
   align-items: center;
@@ -918,24 +1118,33 @@ button { font-family: var(--sans); }
   }
 }
 
-.tree-stats-overlay {
-  position: absolute;
-  bottom: 8px;
-  left: 10px;
-  right: 10px;
+.tree-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  user-select: none;
+}
+
+.tree-bottom-left {
   display: flex;
   align-items: center;
   gap: 8px;
   font-family: var(--mono);
   font-size: 0.68rem;
   color: var(--dim);
-  background: rgba(12, 11, 9, 0.85);
-  backdrop-filter: blur(4px);
-  padding: 4px 10px;
-  border-radius: 3px;
-  border: 1px solid var(--line);
-  pointer-events: none;
   flex-wrap: wrap;
+}
+
+.tree-bottom-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .tso-sep {

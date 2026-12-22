@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import type { SceneView } from "../types";
 
 export default function FinalMovie() {
-  const { result, setPage, setPhase } = useStore();
+  const { result, setPage, setPhase, reset } = useStore();
   const [open, setOpen] = useState<SceneView | null>(null);
   if (!result) {
     return (
@@ -129,7 +129,7 @@ export default function FinalMovie() {
             >
               ◀ WATCH AI DECISION PROCESS AGAIN
             </button>
-            <button className="btn ghost" onClick={() => { setPage("room"); }}>
+            <button className="btn ghost" onClick={() => { reset(); }}>
               NEW PRODUCTION
             </button>
           </div>

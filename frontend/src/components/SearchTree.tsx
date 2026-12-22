@@ -5,6 +5,8 @@ const NODE_WIDTH = 138;
 const NODE_HEIGHT = 54;
 const ROW_GAP = 56;
 const H_GAP = 22;
+const MIN_ZOOM = 0.12;
+const MAX_ZOOM = 3.0;
 
 export interface TreeViewData {
   nodes: Map<number, SearchNode>;
@@ -16,6 +18,10 @@ export interface TreeViewData {
   trying: string | null;
   candidate: { label: string; assignment: Record<string, string> } | null;
   candidates: { label: string; assignment: Record<string, string> }[];
+  candidateLeaves?: Map<string, number>;
+  allCandidateNodeIds?: Set<number>;
+  candidatePathMap?: Map<number, string>;
+  activeNodeId?: number | null;
   stats: Record<string, number> | null;
   algorithm: string;
   selected: { label: string; score: number; reason: string; title: string } | null;
@@ -36,6 +42,8 @@ interface LayoutNode {
   parent: LayoutNode | null;
   isCurrentPath: boolean;
   isFinalPath: boolean;
+  isCandidatePath: boolean;
+  candidateLabel?: string;
   isActiveTip: boolean;
   isDecisionPoint: boolean;
   isAbandonedTip: boolean;
@@ -58,16 +66,29 @@ export default function SearchTree({
   phase: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [pan, setPan] = useState({ x: 40, y: 30 });
-  const [zoom, setZoom] = useState(1);
+  const minimapRef = useRef<SVGSVGElement>(null);
+
+  // Unified camera transform state + real-time ref to prevent stale closures during rapid wheel events
+  const [transform, setTransform] = useState({ pan: { x: 40, y: 30 }, zoom: 1 });
+  const transformRef = useRef(transform);
+
+  // Auto-follow mode: automatically keeps active search frontier in view.
+  // Pauses ONLY when user actively drags canvas or scrolls wheel.
+  const [isAutoFollowing, setIsAutoFollowing] = useState(true);
+
+  // Panning with Pointer Events (guarantees global drag capture even if cursor leaves container)
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const panStartRef = useRef({ x: 0, y: 0 });
+  const hasMovedRef = useRef(false);
+
+  // Radar / Minimap state (enabled by default)
+  const [showMinimap, setShowMinimap] = useState(true);
+  const [isMinimapDragging, setIsMinimapDragging] = useState(false);
 
   // Filter toggles
   const [showCurrentPathOnly, setShowCurrentPathOnly] = useState(false);
   const [showRejected, setShowRejected] = useState(true);
-  const [showAllExplored, setShowAllExplored] = useState(true);
 
   // Selected node modal state
   const [activeModalNode, setActiveModalNode] = useState<{
@@ -79,28 +100,57 @@ export default function SearchTree({
     isCurrent: boolean;
   } | null>(null);
 
+  const applyTransform = useCallback((newZoom: number, newPan: { x: number; y: number }) => {
+    const clampedZoom = Math.min(Math.max(newZoom, MIN_ZOOM), MAX_ZOOM);
+    const next = { zoom: clampedZoom, pan: newPan };
+    transformRef.current = next;
+    setTransform(next);
+  }, []);
+
   const currentPathSet = useMemo(
     () => new Set(view.currentPath.map((p) => p.nodeId)),
     [view.currentPath]
   );
   const finalPathSet = useMemo(() => new Set(view.finalPath), [view.finalPath]);
 
-  // Deepest active node = tip of the current search path
+  const allCandidateNodeIds = useMemo(
+    () => view.allCandidateNodeIds ?? new Set<number>(),
+    [view.allCandidateNodeIds]
+  );
+
+  const candidateLeavesMap = useMemo(
+    () => view.candidateLeaves ?? new Map<string, number>(),
+    [view.candidateLeaves]
+  );
+
+  // Deepest active node = true live search frontier (even during backtracks)
   const activeTipId = useMemo(() => {
-    if (view.currentPath.length === 0) return null;
-    return view.currentPath[view.currentPath.length - 1].nodeId;
-  }, [view.currentPath]);
+    if (view.activeNodeId != null) return view.activeNodeId;
+    if (view.currentPath.length > 0) return view.currentPath[view.currentPath.length - 1].nodeId;
+    return 0;
+  }, [view.activeNodeId, view.currentPath]);
+
+  // Deepest winner node = chosen candidate cut leaf
+  const winningNodeId = useMemo(() => {
+    if (view.finalPath.length === 0) return null;
+    return view.finalPath[view.finalPath.length - 1];
+  }, [view.finalPath]);
 
   const abandonedTipId = view.lastBacktrack?.from ?? null;
   const decisionPointId = view.lastBacktrack?.to ?? null;
 
   // -------------------------------------------------------------
-  // 1. Build the tidy tree layout
+  // 1. Build the tidy tree layout & compute bounds
   // -------------------------------------------------------------
   const { layoutNodes, edges, bounds, maxDepth } = useMemo(() => {
     const rawNodes = view.nodes;
     if (rawNodes.size === 0) {
-      return { layoutNodes: [], edges: [], bounds: { minX: 0, maxX: 400, minY: 0, maxY: 300, width: 400, height: 300 }, maxDepth: 0 };
+      return {
+        layoutNodes: [],
+        edges: [],
+        bounds: { minX: 0, maxX: 400, minY: 0, maxY: 300, width: 400, height: 300 },
+        maxDepth: 0,
+      };
     }
 
     // Map parent -> list of child IDs
@@ -138,6 +188,18 @@ export default function SearchTree({
 
       const fail = view.failInfo.get(id);
 
+      // Determine candidate label if this node is a candidate leaf or branch
+      let candLabel: string | undefined = undefined;
+      for (const [lbl, leaf] of candidateLeavesMap) {
+        if (leaf === id) {
+          candLabel = lbl;
+          break;
+        }
+      }
+      if (!candLabel && view.candidatePathMap?.has(id)) {
+        candLabel = view.candidatePathMap.get(id);
+      }
+
       const ln: LayoutNode = {
         id,
         node: sn,
@@ -151,6 +213,8 @@ export default function SearchTree({
         parent: parentNode,
         isCurrentPath: currentPathSet.has(id),
         isFinalPath: finalPathSet.has(id),
+        isCandidatePath: allCandidateNodeIds.has(id),
+        candidateLabel: candLabel,
         isActiveTip: id === activeTipId,
         isAbandonedTip: id === abandonedTipId,
         isDecisionPoint: id === decisionPointId,
@@ -171,7 +235,12 @@ export default function SearchTree({
 
     const root = buildHierarchy(0, null);
     if (!root) {
-      return { layoutNodes: [], edges: [], bounds: { minX: 0, maxX: 400, minY: 0, maxY: 300, width: 400, height: 300 }, maxDepth: 0 };
+      return {
+        layoutNodes: [],
+        edges: [],
+        bounds: { minX: 0, maxX: 400, minY: 0, maxY: 300, width: 400, height: 300 },
+        maxDepth: 0,
+      };
     }
 
     // Pass 1: compute widths bottom-up
@@ -223,6 +292,7 @@ export default function SearchTree({
       to: LayoutNode;
       isFinal: boolean;
       isCurrent: boolean;
+      isCandidate: boolean;
       isAbandoned: boolean;
     }[] = [];
 
@@ -242,6 +312,7 @@ export default function SearchTree({
       for (const c of n.children) {
         const isFinal = n.isFinalPath && c.isFinalPath;
         const isCurrent = n.isCurrentPath && c.isCurrentPath;
+        const isCandidate = n.isCandidatePath && c.isCandidatePath;
         const isAbandoned = n.isAbandonedTip || c.isAbandonedTip;
         edgeList.push({
           id: `${n.id}->${c.id}`,
@@ -249,6 +320,7 @@ export default function SearchTree({
           to: c,
           isFinal,
           isCurrent,
+          isCandidate,
           isAbandoned,
         });
         collect(c);
@@ -280,15 +352,21 @@ export default function SearchTree({
     showRejected,
     currentPathSet,
     finalPathSet,
+    allCandidateNodeIds,
+    candidateLeavesMap,
+    view.candidatePathMap,
     activeTipId,
     abandonedTipId,
     decisionPointId,
   ]);
 
   // -------------------------------------------------------------
-  // 2. Pan and Zoom handling
+  // 2. Camera framing & Smart Focus actions
   // -------------------------------------------------------------
+
+  // Fit entire explored tree in view
   const handleFitToView = useCallback(() => {
+    setIsAutoFollowing(false);
     const el = containerRef.current;
     if (!el || bounds.width <= 0 || bounds.height <= 0) return;
     const cw = el.clientWidth;
@@ -296,93 +374,233 @@ export default function SearchTree({
     if (cw <= 0 || ch <= 0) return;
 
     const scaleX = (cw - 40) / bounds.width;
-    const scaleY = (ch - 60) / bounds.height;
-    const nextZoom = Math.min(Math.max(Math.min(scaleX, scaleY), 0.15), 1.25);
+    const scaleY = (ch - 80) / bounds.height;
+    const nextZoom = Math.min(Math.max(Math.min(scaleX, scaleY), MIN_ZOOM), 1.25);
 
-    // Center horizontally and set top padding
     const nextPanX = (cw - (bounds.maxX - bounds.minX) * nextZoom) / 2 - bounds.minX * nextZoom;
-    const nextPanY = 20 - bounds.minY * nextZoom;
+    const nextPanY = 24 - bounds.minY * nextZoom;
 
-    setZoom(nextZoom);
-    setPan({ x: nextPanX, y: nextPanY });
-  }, [bounds]);
+    applyTransform(nextZoom, { x: nextPanX, y: nextPanY });
+  }, [bounds, applyTransform]);
 
-  // Initial auto-fit when tree first gets nodes
+  // Fit storyline backbone: frames ONLY the single movie storyline (winner cut if chosen,
+  // or active search chain if directing) centered from Scene 0/1 down to Scene 10!
+  const handleFitStoryline = useCallback(() => {
+    setIsAutoFollowing(false);
+    const el = containerRef.current;
+    if (!el || layoutNodes.length === 0) return;
+    const cw = el.clientWidth;
+    const ch = el.clientHeight;
+    if (cw <= 0 || ch <= 0) return;
+
+    // Isolate target nodes: final winning path if chosen, otherwise active search path
+    let targetNodes: LayoutNode[] = [];
+    if (finalPathSet.size > 0) {
+      targetNodes = layoutNodes.filter((n) => finalPathSet.has(n.id));
+    } else if (currentPathSet.size > 0) {
+      targetNodes = layoutNodes.filter((n) => currentPathSet.has(n.id));
+    }
+
+    if (targetNodes.length === 0) {
+      handleFitToView();
+      return;
+    }
+
+    // Exact bounding box of this single storyline path
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    for (const n of targetNodes) {
+      const halfW = NODE_WIDTH / 2;
+      if (n.x - halfW < minX) minX = n.x - halfW;
+      if (n.x + halfW > maxX) maxX = n.x + halfW;
+      if (n.y < minY) minY = n.y;
+      if (n.y + NODE_HEIGHT > maxY) maxY = n.y + NODE_HEIGHT;
+    }
+
+    const pathW = Math.max(maxX - minX, NODE_WIDTH) + 80;
+    const pathH = (maxY - minY) + 80;
+    const centerX = (minX + maxX) / 2;
+
+    const scaleY = (ch - 80) / pathH;
+    const scaleX = (cw - 80) / pathW;
+    const targetZoom = Math.min(Math.max(Math.min(scaleX, scaleY), 0.45), 0.95);
+
+    const nextPanX = cw / 2 - centerX * targetZoom;
+    const nextPanY = 32 - minY * targetZoom;
+
+    applyTransform(targetZoom, { x: nextPanX, y: nextPanY });
+  }, [layoutNodes, finalPathSet, currentPathSet, handleFitToView, applyTransform]);
+
+  // Focus directly on a specific node (centered at 100% zoom or custom zoom)
+  const focusOnNode = useCallback(
+    (nodeId: number | null, targetZoom: number = 1.0) => {
+      if (nodeId == null) return;
+      const target = layoutNodes.find((n) => n.id === nodeId);
+      const el = containerRef.current;
+      if (!target || !el) return;
+
+      const cw = el.clientWidth;
+      const ch = el.clientHeight;
+      const nextPanX = cw / 2 - target.x * targetZoom;
+      const nextPanY = ch / 2 - (target.y + NODE_HEIGHT / 2) * targetZoom;
+
+      applyTransform(targetZoom, { x: nextPanX, y: nextPanY });
+    },
+    [layoutNodes, applyTransform]
+  );
+
+  // Zoom centered on the viewport center (avoids zooming to top-left static point)
+  const zoomAtCenter = useCallback(
+    (multiplier: number) => {
+      setIsAutoFollowing(false);
+      const el = containerRef.current;
+      if (!el) return;
+      const cx = el.clientWidth / 2;
+      const cy = el.clientHeight / 2;
+      const { zoom: curZ, pan: curP } = transformRef.current;
+      const nextZ = Math.min(Math.max(curZ * multiplier, MIN_ZOOM), MAX_ZOOM);
+      const nextPanX = cx - (cx - curP.x) * (nextZ / curZ);
+      const nextPanY = cy - (cy - curP.y) * (nextZ / curZ);
+      applyTransform(nextZ, { x: nextPanX, y: nextPanY });
+    },
+    [applyTransform]
+  );
+
+  // Set explicit zoom level centered on viewport
+  const setZoomLevel = useCallback(
+    (targetZoom: number) => {
+      setIsAutoFollowing(false);
+      const el = containerRef.current;
+      if (!el) return;
+      const cx = el.clientWidth / 2;
+      const cy = el.clientHeight / 2;
+      const { zoom: curZ, pan: curP } = transformRef.current;
+      const nextZ = Math.min(Math.max(targetZoom, MIN_ZOOM), MAX_ZOOM);
+      const nextPanX = cx - (cx - curP.x) * (nextZ / curZ);
+      const nextPanY = cy - (cy - curP.y) * (nextZ / curZ);
+      applyTransform(nextZ, { x: nextPanX, y: nextPanY });
+    },
+    [applyTransform]
+  );
+
+  // -------------------------------------------------------------
+  // 3. Auto-fit on initial run start
+  // -------------------------------------------------------------
   const hasAutoFittedRef = useRef(false);
+  const prevPhaseRef = useRef(phase);
+  useEffect(() => {
+    if (prevPhaseRef.current !== phase && phase === "directing") {
+      setIsAutoFollowing(true);
+      hasAutoFittedRef.current = false;
+    }
+    prevPhaseRef.current = phase;
+  }, [phase]);
+
   useEffect(() => {
     if (!hasAutoFittedRef.current && layoutNodes.length > 0) {
       hasAutoFittedRef.current = true;
-      handleFitToView();
+      handleFitStoryline();
     }
-  }, [layoutNodes.length, handleFitToView]);
+  }, [layoutNodes.length, handleFitStoryline]);
 
-  // Auto-pan to keep active frontier visible during live directing
+  // -------------------------------------------------------------
+  // 4. Reliable Auto-Follow of the active search frontier
+  // Follows activeTipId on every event, including backtracking!
+  // -------------------------------------------------------------
   useEffect(() => {
-    if (phase !== "directing" || !activeTipId) return;
+    if (!isAutoFollowing || activeTipId == null) return;
     const activeNode = layoutNodes.find((n) => n.id === activeTipId);
-    if (!activeNode || !containerRef.current) return;
-
     const el = containerRef.current;
-    const screenX = activeNode.x * zoom + pan.x;
-    const screenY = activeNode.y * zoom + pan.y;
+    if (!activeNode || !el) return;
 
-    // If node is outside the visible viewport with a margin, gently center on it
-    const margin = 70;
-    if (
-      screenX < margin ||
-      screenX > el.clientWidth - margin ||
-      screenY < margin ||
-      screenY > el.clientHeight - margin
-    ) {
-      setPan({
-        x: el.clientWidth / 2 - activeNode.x * zoom,
-        y: Math.max(20, el.clientHeight / 2 - activeNode.y * zoom),
-      });
-    }
-  }, [activeTipId, phase, zoom, layoutNodes]);
+    const curZ = transformRef.current.zoom;
+    const targetPanX = el.clientWidth / 2 - activeNode.x * curZ;
+    const targetPanY = el.clientHeight / 2 - (activeNode.y + NODE_HEIGHT / 2) * curZ;
 
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
+    applyTransform(curZ, { x: targetPanX, y: targetPanY });
+  }, [activeTipId, isAutoFollowing, layoutNodes, applyTransform]);
+
+  // -------------------------------------------------------------
+  // 5. Native non-passive Wheel listener (Cursor-anchored zooming)
+  // -------------------------------------------------------------
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // User initiated manual zoom -> pause auto-follow
+      setIsAutoFollowing(false);
+
+      const rect = el.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      const { zoom: curZ, pan: curP } = transformRef.current;
+      const factor = e.deltaY < 0 ? 1.13 : 0.88;
+      const nextZ = Math.min(Math.max(curZ * factor, MIN_ZOOM), MAX_ZOOM);
+
+      // Keep point directly under mouse cursor invariant
+      const nextPanX = mouseX - (mouseX - curP.x) * (nextZ / curZ);
+      const nextPanY = mouseY - (mouseY - curP.y) * (nextZ / curZ);
+
+      applyTransform(nextZ, { x: nextPanX, y: nextPanY });
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [applyTransform]);
+
+  // -------------------------------------------------------------
+  // 6. Global Pointer Dragging (Buttery smooth, never drops)
+  // -------------------------------------------------------------
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    hasMovedRef.current = false;
+
+    const target = e.currentTarget as HTMLElement;
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {}
+
     setIsDragging(true);
     dragStartRef.current = { x: e.clientX, y: e.clientY };
-    panStartRef.current = { ...pan };
+    panStartRef.current = { ...transformRef.current.pan };
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
+  const handlePointerMove = (e: React.PointerEvent) => {
     if (!isDragging) return;
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
-    setPan({
+    if (Math.hypot(dx, dy) > 5) {
+      hasMovedRef.current = true;
+      // Pause auto-follow ONLY when user actually drags/pans
+      setIsAutoFollowing(false);
+    }
+    applyTransform(transformRef.current.zoom, {
       x: panStartRef.current.x + dx,
       y: panStartRef.current.y + dy,
     });
   };
 
-  const handleMouseUp = () => {
-    setIsDragging(false);
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (isDragging) {
+      const target = e.currentTarget as HTMLElement;
+      try {
+        target.releasePointerCapture(e.pointerId);
+      } catch {}
+      setIsDragging(false);
+    }
   };
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const el = containerRef.current;
-    if (!el) return;
-
-    const rect = el.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
-    const factor = e.deltaY < 0 ? 1.15 : 0.87;
-    const newZoom = Math.min(Math.max(zoom * factor, 0.2), 2.5);
-
-    // Zoom centered on pointer
-    const newPanX = mouseX - (mouseX - pan.x) * (newZoom / zoom);
-    const newPanY = mouseY - (mouseY - pan.y) * (newZoom / zoom);
-
-    setZoom(newZoom);
-    setPan({ x: newPanX, y: newPanY });
-  };
-
+  // Node Click vs Drag filter
   const handleNodeClick = (n: LayoutNode, e: React.MouseEvent) => {
+    if (hasMovedRef.current) return;
     e.stopPropagation();
     setActiveModalNode({
       node: n.node,
@@ -392,13 +610,138 @@ export default function SearchTree({
       isFinal: n.isFinalPath,
       isCurrent: n.isCurrentPath,
     });
-    // Also notify parent inspector if provided
     onInspectNode?.({
       seq: n.id,
       type: "STATE_CREATED",
       data: { node: n.node, constraints: view.constraints ?? [] },
     });
   };
+
+  // Double Click any node: Center and zoom in directly onto it
+  const handleNodeDoubleClick = (n: LayoutNode, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsAutoFollowing(false);
+    focusOnNode(n.id, 1.1);
+  };
+
+  // -------------------------------------------------------------
+  // 7. Radar Minimap interaction
+  // -------------------------------------------------------------
+  const jumpToMinimapPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = containerRef.current;
+      const mm = minimapRef.current;
+      if (!el || !mm) return;
+
+      const rect = mm.getBoundingClientRect();
+      const mx = Math.max(0, Math.min(rect.width, clientX - rect.left));
+      const my = Math.max(0, Math.min(rect.height, clientY - rect.top));
+
+      const boundsW = Math.max(bounds.maxX - bounds.minX, 100);
+      const boundsH = Math.max(bounds.maxY - bounds.minY, 100);
+      const mmScale = Math.min((rect.width - 16) / boundsW, (rect.height - 16) / boundsH);
+      const offsetX = 8 + (rect.width - 16 - boundsW * mmScale) / 2;
+      const offsetY = 8 + (rect.height - 16 - boundsH * mmScale) / 2;
+
+      const targetTreeX = bounds.minX + (mx - offsetX) / mmScale;
+      const targetTreeY = bounds.minY + (my - offsetY) / mmScale;
+
+      const curZ = transformRef.current.zoom;
+      const nextPanX = el.clientWidth / 2 - targetTreeX * curZ;
+      const nextPanY = el.clientHeight / 2 - targetTreeY * curZ;
+
+      applyTransform(curZ, { x: nextPanX, y: nextPanY });
+    },
+    [bounds, applyTransform]
+  );
+
+  const handleMinimapPointerDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    setIsAutoFollowing(false);
+    const target = e.currentTarget as HTMLElement;
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {}
+    setIsMinimapDragging(true);
+    jumpToMinimapPoint(e.clientX, e.clientY);
+  };
+
+  const handleMinimapPointerMove = (e: React.PointerEvent) => {
+    if (!isMinimapDragging) return;
+    e.stopPropagation();
+    jumpToMinimapPoint(e.clientX, e.clientY);
+  };
+
+  const handleMinimapPointerUp = (e: React.PointerEvent) => {
+    if (isMinimapDragging) {
+      const target = e.currentTarget as HTMLElement;
+      try {
+        target.releasePointerCapture(e.pointerId);
+      } catch {}
+      setIsMinimapDragging(false);
+    }
+  };
+
+  // -------------------------------------------------------------
+  // 8. Keyboard Navigation
+  // -------------------------------------------------------------
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea") return;
+
+      if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        zoomAtCenter(1.22);
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        zoomAtCenter(1 / 1.22);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        handleFitToView();
+      } else if (e.key === "9") {
+        e.preventDefault();
+        handleFitStoryline();
+      } else if (e.key === "1") {
+        e.preventDefault();
+        setZoomLevel(1.0);
+      } else if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        setShowMinimap((prev) => !prev);
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        setIsAutoFollowing(true);
+        if (activeTipId != null) {
+          focusOnNode(activeTipId, 1.0);
+        }
+      } else if (e.key === "w" || e.key === "W") {
+        e.preventDefault();
+        if (winningNodeId != null) {
+          focusOnNode(winningNodeId, 1.0);
+        }
+      } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        setIsAutoFollowing(false);
+        const step = 70;
+        const { zoom: curZ, pan: curP } = transformRef.current;
+        const dx = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0;
+        const dy = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0;
+        applyTransform(curZ, { x: curP.x + dx, y: curP.y + dy });
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    zoomAtCenter,
+    handleFitToView,
+    handleFitStoryline,
+    setZoomLevel,
+    focusOnNode,
+    activeTipId,
+    winningNodeId,
+    applyTransform,
+  ]);
 
   // -------------------------------------------------------------
   // Render
@@ -418,72 +761,114 @@ export default function SearchTree({
           The classical AI search tree will grow here in real time.
         </div>
         <div className="storyboard-empty-hint tiny dim">
-          Click <b>▶ DIRECT MOVIE</b> to watch the decision tree branch, test rules, reject conflicts, and backtrack.
+          Click <b>DIRECT MOVIE</b> to watch the decision tree branch, test rules, reject conflicts, and backtrack.
         </div>
       </div>
     );
   }
 
+  // Minimap coordinate calculations
+  const mmW = 175;
+  const mmH = 86;
+  const boundsW = Math.max(bounds.maxX - bounds.minX, 100);
+  const boundsH = Math.max(bounds.maxY - bounds.minY, 100);
+  const mmScale = Math.min((mmW - 16) / boundsW, (mmH - 16) / boundsH);
+  const mmOffsetX = 8 + (mmW - 16 - boundsW * mmScale) / 2;
+  const mmOffsetY = 8 + (mmH - 16 - boundsH * mmScale) / 2;
+
+  const containerW = containerRef.current?.clientWidth ?? 800;
+  const containerH = containerRef.current?.clientHeight ?? 520;
+  const viewTreeLeft = -transform.pan.x / transform.zoom;
+  const viewTreeTop = -transform.pan.y / transform.zoom;
+  const viewTreeW = containerW / transform.zoom;
+  const viewTreeH = containerH / transform.zoom;
+
+  const vfX = mmOffsetX + (viewTreeLeft - bounds.minX) * mmScale;
+  const vfY = mmOffsetY + (viewTreeTop - bounds.minY) * mmScale;
+  const vfW = viewTreeW * mmScale;
+  const vfH = viewTreeH * mmScale;
+
   return (
     <div className="search-tree-wrapper">
-      {/* ---------- Compact interactive toolbar ---------- */}
+      {/* ---------- Clean, Spacious Top Toolbar (Framing & Filters) ---------- */}
       <div className="tree-toolbar">
         <div className="tree-toolbar-left">
-          <button className="btn tree-tool-btn" onClick={handleFitToView} title="Fit entire tree to view">
-            <span className="tree-tool-icon">⛶</span> FIT TO VIEW
-          </button>
           <button
             className="btn tree-tool-btn"
-            onClick={() => setZoom((z) => Math.min(2.5, z * 1.2))}
-            title="Zoom In"
+            onClick={handleFitToView}
+            title="Fit entire explored tree into view (Shortcut: 0)"
           >
-            ＋
+            FIT ALL
           </button>
+
           <button
-            className="btn tree-tool-btn"
-            onClick={() => setZoom((z) => Math.max(0.2, z / 1.2))}
-            title="Zoom Out"
-          >
-            －
-          </button>
-          <button
-            className="btn tree-tool-btn"
+            className={`btn tree-tool-btn ${activeTipId != null ? "" : "disabled"}`}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
-              setZoom(1);
-              setPan({ x: 40, y: 30 });
+              setIsAutoFollowing(true);
+              if (activeTipId != null) {
+                focusOnNode(activeTipId, 1.0);
+              }
             }}
-            title="Reset Zoom to 100%"
+            title="Center on active search frontier (Shortcut: F)"
           >
-            1:1
+            ACTIVE TIP
           </button>
+
+          {winningNodeId != null && (
+            <button
+              className="btn tree-tool-btn tree-btn-gold"
+              onClick={() => focusOnNode(winningNodeId, 1.0)}
+              title="Center on winning movie cut (Shortcut: W)"
+            >
+              WINNER
+            </button>
+          )}
         </div>
 
         <div className="tree-toolbar-right">
-          <label className={`tree-toggle ${showCurrentPathOnly ? "tree-toggle-on" : ""}`} title="Highlight active search path">
+          <button
+            className={`btn tree-tool-btn tree-follow-btn ${isAutoFollowing ? "tree-follow-active" : ""}`}
+            onClick={() => {
+              const next = !isAutoFollowing;
+              setIsAutoFollowing(next);
+              if (next && activeTipId != null) {
+                focusOnNode(activeTipId, transformRef.current.zoom);
+              }
+            }}
+            title="Toggle camera tracking of active search tip (Shortcut: F)"
+          >
+            <span className={`tree-follow-dot ${isAutoFollowing ? "pulse" : ""}`} />
+            <span>AUTO-FOLLOW: {isAutoFollowing ? "ON" : "PAUSED"}</span>
+          </button>
+
+          <div className="tree-toolbar-divider" />
+
+          <label
+            className={`tree-toggle ${showCurrentPathOnly ? "tree-toggle-on" : ""}`}
+            title="Show only valid candidate and active paths (hide dead ends)"
+          >
             <input
               type="checkbox"
               checked={showCurrentPathOnly}
               onChange={(e) => setShowCurrentPathOnly(e.target.checked)}
             />
-            <span>Current Path</span>
+            <span>Path Only</span>
           </label>
 
-          <label className={`tree-toggle ${showRejected ? "tree-toggle-on" : ""}`} title="Toggle visibility of rejected branches">
+          <label
+            className={`tree-toggle ${showRejected ? "tree-toggle-on" : ""}`}
+            title="Toggle visibility of rejected branches"
+          >
             <input
               type="checkbox"
               checked={showRejected}
-              onChange={(e) => setShowRejected(e.target.checked)}
+              onChange={(e) => {
+                setShowRejected(e.target.checked);
+                setTimeout(() => handleFitStoryline(), 60);
+              }}
             />
             <span>Rejected ({view.stats?.states_rejected ?? 0})</span>
-          </label>
-
-          <label className={`tree-toggle ${showAllExplored ? "tree-toggle-on" : ""}`} title="Show all explored states">
-            <input
-              type="checkbox"
-              checked={showAllExplored}
-              onChange={(e) => setShowAllExplored(e.target.checked)}
-            />
-            <span>All ({layoutNodes.length})</span>
           </label>
         </div>
       </div>
@@ -491,7 +876,7 @@ export default function SearchTree({
       {/* ---------- Backtrack notification banner ---------- */}
       {view.lastBacktrack && (
         <div className="tree-backtrack-banner">
-          <div className="tb-badge">↶ BACKTRACK</div>
+          <div className="tb-badge">BACKTRACK</div>
           <div className="tb-text">
             Abandoned State <b>#{view.lastBacktrack.from}</b> → Returned to Decision Point{" "}
             <b>#{view.lastBacktrack.to}</b>.
@@ -507,16 +892,49 @@ export default function SearchTree({
         </div>
       )}
 
-      {/* ---------- SVG Canvas Container ---------- */}
+      {/* ---------- SVG Canvas Container with Global Pointer Tracking ---------- */}
       <div
         ref={containerRef}
         className={`tree-canvas-container ${isDragging ? "dragging" : ""}`}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        onWheel={handleWheel}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        style={{ touchAction: "none" }}
       >
+        {/* Floating chip when user freely moved camera during directing */}
+        {!isAutoFollowing && (
+          <div
+            className="tree-floating-follow-chip"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => {
+              setIsAutoFollowing(true);
+              if (activeTipId != null) {
+                focusOnNode(activeTipId, transformRef.current.zoom);
+              }
+            }}
+            title="Click to resume camera tracking of live director"
+          >
+            <span className="tfc-indicator pulse" />
+            <span className="tfc-text">Auto-follow paused (free camera)</span>
+            <button
+              className="tfc-resume-btn"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsAutoFollowing(true);
+                if (activeTipId != null) {
+                  focusOnNode(activeTipId, transformRef.current.zoom);
+                }
+              }}
+            >
+              RESUME
+            </button>
+          </div>
+        )}
+
         <svg
           className="tree-svg"
           width="100%"
@@ -546,6 +964,17 @@ export default function SearchTree({
               orient="auto-start-reverse"
             >
               <path d="M 0 1 L 10 5 L 0 9 z" fill="#e8a33d" />
+            </marker>
+            <marker
+              id="arrow-green"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#7fa66a" />
             </marker>
             <marker
               id="arrow-gold"
@@ -587,7 +1016,7 @@ export default function SearchTree({
             </filter>
           </defs>
 
-          <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+          <g transform={`translate(${transform.pan.x}, ${transform.pan.y}) scale(${transform.zoom})`}>
             {/* Background scene tier guide lines */}
             {Array.from({ length: Math.min(11, maxDepth + 2) }).map((_, d) => {
               const tierY = 50 + d * (NODE_HEIGHT + ROW_GAP);
@@ -634,11 +1063,19 @@ export default function SearchTree({
               let opacity = 0.85;
 
               if (e.isFinal) {
+                // Winner (e.g. Candidate C) -> Glowing Gold
                 strokeColor = "#d4af6a";
                 strokeWidth = 3;
                 marker = "url(#arrow-gold)";
                 opacity = 1;
+              } else if (e.isCandidate) {
+                // Any other Candidate (A, B, D) -> Crisp Emerald Green
+                strokeColor = "#7fa66a";
+                strokeWidth = 2.2;
+                marker = "url(#arrow-green)";
+                opacity = 0.95;
               } else if (e.isCurrent) {
+                // Active Search Frontier -> Amber
                 strokeColor = "#e8a33d";
                 strokeWidth = 2.5;
                 marker = "url(#arrow-amber)";
@@ -651,8 +1088,9 @@ export default function SearchTree({
                 opacity = 0.7;
               }
 
-              if (showCurrentPathOnly && !e.isCurrent && !e.isFinal) {
-                opacity = 0.18;
+              // When "Path Only" is checked: keep Winner, ALL Candidates, and Current Path visible!
+              if (showCurrentPathOnly && !e.isCurrent && !e.isFinal && !e.isCandidate) {
+                opacity = 0.12;
               }
 
               return (
@@ -674,15 +1112,16 @@ export default function SearchTree({
             {layoutNodes.map((n) => {
               const isRoot = n.id === 0;
               const isRejected = n.status === "rejected" || n.status === "dead_end";
-              const isCandidate = n.status === "candidate";
+              const isCandidateLeaf = n.status === "candidate";
               const isFinal = n.isFinalPath;
+              const isCandidate = n.isCandidatePath;
               const isCurrent = n.isCurrentPath;
               const isActiveTip = n.isActiveTip;
               const isDecisionPoint = n.isDecisionPoint;
 
               let nodeOpacity = 1;
-              if (showCurrentPathOnly && !isCurrent && !isFinal) {
-                nodeOpacity = 0.22;
+              if (showCurrentPathOnly && !isCurrent && !isFinal && !isCandidate) {
+                nodeOpacity = 0.18;
               }
 
               // Card styling colors
@@ -701,53 +1140,59 @@ export default function SearchTree({
                 badgeColor = "var(--gold)";
               } else if (isFinal) {
                 stroke = "var(--gold)";
-                fill = "rgba(212, 175, 106, 0.12)";
+                fill = "rgba(212, 175, 106, 0.15)";
                 textHeader = "var(--gold)";
                 textTitle = "var(--ivory)";
-                badgeText = "◆ WINNER";
+                badgeText = isCandidateLeaf ? "WINNER CUT" : "WINNER PATH";
                 badgeColor = "var(--gold)";
-              } else if (isCandidate) {
+              } else if (isCandidateLeaf) {
                 stroke = "var(--green)";
-                fill = "rgba(127, 166, 106, 0.14)";
+                fill = "rgba(127, 166, 106, 0.18)";
                 textHeader = "var(--green)";
                 textTitle = "var(--ivory)";
-                badgeText = "★ CANDIDATE";
+                badgeText = n.candidateLabel ? `CANDIDATE ${n.candidateLabel}` : "CANDIDATE";
+                badgeColor = "var(--green)";
+              } else if (isCandidate) {
+                stroke = "rgba(127, 166, 106, 0.7)";
+                fill = "rgba(127, 166, 106, 0.08)";
+                textHeader = "var(--green)";
+                badgeText = n.candidateLabel ? `CANDIDATE ${n.candidateLabel}` : "CANDIDATE";
                 badgeColor = "var(--green)";
               } else if (isActiveTip) {
                 stroke = "var(--amber)";
-                fill = "rgba(232, 163, 61, 0.16)";
+                fill = "rgba(232, 163, 61, 0.18)";
                 textHeader = "var(--amber)";
-                badgeText = "● ACTIVE";
+                badgeText = "ACTIVE";
                 badgeColor = "var(--amber)";
               } else if (isRejected) {
                 stroke = "var(--red)";
                 fill = "rgba(163, 68, 72, 0.16)";
                 textHeader = "var(--red)";
                 textTitle = "var(--muted)";
-                badgeText = n.constraintId ? `✕ ${n.constraintId}` : "✕ REJECTED";
+                badgeText = n.constraintId ? n.constraintId : "REJECTED";
                 badgeColor = "var(--red)";
               } else if (isDecisionPoint) {
                 stroke = "var(--amber)";
                 fill = "var(--surface2)";
                 textHeader = "var(--amber)";
-                badgeText = "↶ RETRIED";
+                badgeText = "BACKTRACK";
                 badgeColor = "var(--amber)";
               } else if (isCurrent) {
                 stroke = "var(--amber)";
                 fill = "var(--surface2)";
                 textHeader = "var(--amber)";
-                badgeText = "✓ PATH";
+                badgeText = "ACTIVE PATH";
                 badgeColor = "var(--amber)";
               } else if (n.status === "exhausted") {
                 stroke = "var(--line)";
                 fill = "var(--bg2)";
                 textHeader = "var(--dim)";
-                badgeText = "∅ EXHAUSTED";
+                badgeText = "EXHAUSTED";
                 badgeColor = "var(--dim)";
               } else {
                 stroke = "var(--line2)";
                 fill = "var(--surface)";
-                badgeText = "✓ VALID";
+                badgeText = "VALID";
                 badgeColor = "var(--green)";
               }
 
@@ -760,6 +1205,7 @@ export default function SearchTree({
                   className="tree-node-group"
                   opacity={nodeOpacity}
                   onClick={(e) => handleNodeClick(n, e)}
+                  onDoubleClick={(e) => handleNodeDoubleClick(n, e)}
                   style={{ cursor: "pointer" }}
                 >
                   {/* Active pulsing aura if this is the search frontier */}
@@ -787,7 +1233,7 @@ export default function SearchTree({
                     rx="6"
                     fill={fill}
                     stroke={stroke}
-                    strokeWidth={isFinal ? 2.5 : isActiveTip ? 2 : 1.2}
+                    strokeWidth={isFinal ? 2.5 : isActiveTip ? 2 : isCandidate ? 1.8 : 1.2}
                     style={isFinal ? { filter: "url(#gold-glow)" } : undefined}
                   />
 
@@ -801,7 +1247,7 @@ export default function SearchTree({
                     letterSpacing="0.06em"
                     fontWeight="600"
                   >
-                    {isRoot ? "ROOT · #0" : `SC ${String(n.scene).padStart(2, "0")} · #${n.id}`}
+                    {isRoot ? "ROOT #0" : `SC ${String(n.scene).padStart(2, "0")} #${n.id}`}
                   </text>
 
                   {/* Badge in top right */}
@@ -851,10 +1297,12 @@ export default function SearchTree({
                         : "Violated rule"
                       : isFinal
                       ? "Selected Cut"
-                      : isCandidate
+                      : isCandidateLeaf
                       ? "Complete Story"
+                      : isCandidate
+                      ? `Candidate ${n.candidateLabel ?? ""}`
                       : isDecisionPoint
-                      ? "Alternatives Tried"
+                      ? "Decision Point"
                       : `depth ${n.depth}`}
                   </text>
                 </g>
@@ -863,14 +1311,115 @@ export default function SearchTree({
           </g>
         </svg>
 
-        {/* Tree status overlay footer */}
-        <div className="tree-stats-overlay">
+        {/* ---------- Interactive Radar Minimap (Floats inside canvas) ---------- */}
+        {showMinimap && layoutNodes.length > 0 && (
+          <div
+            className="tree-minimap-container"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="tree-minimap-header">
+              <span>NAV RADAR</span>
+              <button
+                className="tree-minimap-close"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMinimap(false);
+                }}
+                title="Hide Radar"
+              >
+                ✕
+              </button>
+            </div>
+            <svg
+              ref={minimapRef}
+              className="tree-minimap-canvas"
+              viewBox={`0 0 ${mmW} ${mmH}`}
+              onPointerDown={handleMinimapPointerDown}
+              onPointerMove={handleMinimapPointerMove}
+              onPointerUp={handleMinimapPointerUp}
+              onPointerCancel={handleMinimapPointerUp}
+            >
+              {/* Simplified minimap edges */}
+              {edges.map((e) => {
+                const x1 = mmOffsetX + (e.from.x - bounds.minX) * mmScale;
+                const y1 = mmOffsetY + (e.from.y + NODE_HEIGHT / 2 - bounds.minY) * mmScale;
+                const x2 = mmOffsetX + (e.to.x - bounds.minX) * mmScale;
+                const y2 = mmOffsetY + (e.to.y + NODE_HEIGHT / 2 - bounds.minY) * mmScale;
+                const color = e.isFinal
+                  ? "#d4af6a"
+                  : e.isCandidate
+                  ? "#7fa66a"
+                  : e.isCurrent
+                  ? "#e8a33d"
+                  : e.isAbandoned
+                  ? "#a34448"
+                  : "#2d261e";
+                return (
+                  <line
+                    key={`mm-e-${e.id}`}
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={color}
+                    strokeWidth={e.isFinal || e.isCandidate || e.isCurrent ? 1.5 : 0.8}
+                    opacity={e.isFinal || e.isCandidate || e.isCurrent ? 1 : 0.4}
+                  />
+                );
+              })}
+
+              {/* Simplified minimap node dots */}
+              {layoutNodes.map((n) => {
+                const nx = mmOffsetX + (n.x - bounds.minX) * mmScale;
+                const ny = mmOffsetY + (n.y + NODE_HEIGHT / 2 - bounds.minY) * mmScale;
+                const isFinal = n.isFinalPath;
+                const isCurrent = n.isCurrentPath;
+                const isCand = n.status === "candidate" || n.isCandidatePath;
+                const isRej = n.status === "rejected" || n.status === "dead_end";
+
+                const dotFill = isFinal
+                  ? "#d4af6a"
+                  : isCand
+                  ? "#7fa66a"
+                  : isCurrent
+                  ? "#e8a33d"
+                  : isRej
+                  ? "#a34448"
+                  : "#554c3e";
+
+                const r = isFinal || isCand ? 2.8 : isCurrent ? 2.4 : isRej ? 1.4 : 1.8;
+
+                return <circle key={`mm-n-${n.id}`} cx={nx} cy={ny} r={r} fill={dotFill} />;
+              })}
+
+              {/* Viewfinder camera rectangle */}
+              <rect
+                className="tree-minimap-viewfinder"
+                x={vfX}
+                y={vfY}
+                width={Math.max(12, vfW)}
+                height={Math.max(8, vfH)}
+              />
+            </svg>
+          </div>
+        )}
+      </div>
+
+      {/* ---------- Dedicated Bottom Control Panel (Stats + Zoom Dock + Radar) ---------- */}
+      <div
+        className="tree-bottom-bar"
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="tree-bottom-left">
           <span>
             <b>Explored:</b> {layoutNodes.length} states
           </span>
           <span className="tso-sep">·</span>
           <span>
-            <b>Max Depth:</b> Scene {maxDepth}/10
+            <b>Depth:</b> Scene {maxDepth}/10
           </span>
           <span className="tso-sep">·</span>
           <span>
@@ -884,10 +1433,62 @@ export default function SearchTree({
             <>
               <span className="tso-sep">·</span>
               <span className="tso-winner">
-                <b>Winning Cut:</b> Candidate {view.selected.label} ({view.selected.score}/100)
+                <b>Winner:</b> Candidate {view.selected.label} ({view.selected.score}/100)
               </span>
             </>
           )}
+        </div>
+
+        <div className="tree-bottom-right">
+          <button
+            className="btn tree-tool-btn"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => zoomAtCenter(1 / 1.25)}
+            title="Zoom Out (Shortcut: -)"
+          >
+            －
+          </button>
+
+          <span
+            className="tree-zoom-display"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setZoomLevel(1.0)}
+            title="Current Zoom level — click to reset to 100% (Shortcut: 1)"
+          >
+            {Math.round(transform.zoom * 100)}%
+          </span>
+
+          <button
+            className="btn tree-tool-btn"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => zoomAtCenter(1.25)}
+            title="Zoom In (Shortcut: +)"
+          >
+            ＋
+          </button>
+
+          <button
+            className="btn tree-tool-btn"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setZoomLevel(1.0)}
+            title="Reset Zoom to 100% (Shortcut: 1)"
+          >
+            1:1
+          </button>
+
+          <div className="tree-toolbar-divider" />
+
+          <button
+            className={`btn tree-tool-btn ${showMinimap ? "tree-btn-active" : ""}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMinimap((prev) => !prev);
+            }}
+            title="Toggle Radar Minimap (Shortcut: R)"
+          >
+            RADAR
+          </button>
         </div>
       </div>
 

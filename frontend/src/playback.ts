@@ -1,3 +1,4 @@
+
 // Playback engine: drives the UI from the REAL backend event stream with
 // play / pause / step / speed controls. Never invents events - it only
 // paces the delivery of events that actually happened during the run.

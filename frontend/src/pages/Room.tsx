@@ -32,7 +32,7 @@ interface SceneStep {
 
 export default function Room() {
   const {
-    request, meta, setRunId, result, unsat, setUnsat,
+    request, meta, setRunId, result, setResult, unsat, setUnsat,
     phase, setPhase, runNo, setPage,
   } = useStore();
 
@@ -95,11 +95,14 @@ export default function Room() {
     });
     statusOf.set(0, "root");
 
+    let activeNodeId: number = 0;
+
     for (const ev of events) {
       const d = ev.data ?? {};
       switch (ev.type) {
         case "SEARCH_STARTED":
           algorithm = d.algorithm ?? "";
+          activeNodeId = 0;
           break;
         case "STATE_CREATED": {
           const n = d.node as SearchNode;
@@ -107,6 +110,7 @@ export default function Room() {
           statusOf.set(n.id, n.status === "active" ? "active" : n.status);
           if (d.constraints) constraints = d.constraints;
           byScene.set(n.scene, [...(byScene.get(n.scene) ?? []), n]);
+          activeNodeId = n.id;
           break;
         }
         case "CONSTRAINT_FAILED": {
@@ -114,6 +118,7 @@ export default function Room() {
           statusOf.set(nid, "rejected");
           failInfo.set(nid, { id: d.constraint_id, reason: d.reason });
           lastFail = { id: d.constraint_id, reason: d.reason };
+          activeNodeId = nid;
           break;
         }
         case "BACKTRACK_STARTED": {
@@ -126,10 +131,13 @@ export default function Room() {
             cur = nodes.get(cur)?.parent ?? null;
           }
           lastBacktrackPath = path;
+          // Live active search returns directly to the backtrack target node!
+          if (d.to_node != null) activeNodeId = d.to_node;
           break;
         }
         case "BACKTRACK_COMPLETED":
           trying = d.trying;
+          if (d.to_node != null) activeNodeId = d.to_node;
           break;
         case "CANDIDATE_COMPLETED": {
           const nid = d.node as number;
@@ -139,6 +147,7 @@ export default function Room() {
           if (d.candidate?.label) {
             candidateLeaves.set(d.candidate.label, nid);
           }
+          activeNodeId = nid;
           break;
         }
         case "CONSTRAINT_CHECK":
@@ -169,31 +178,36 @@ export default function Room() {
       }
     }
 
-    // current path = the deepest *live* decision point, in scene order.
-    // Priority: active > candidate (once a candidate exists and we are watching)
-    // > deepest node that is not rejected/dead_end/exhausted.
-    const isLive = (st: NodeStatus | undefined) =>
-      st === "active" || st === "candidate" ||
-      (st !== "rejected" && st !== "dead_end" && st !== "exhausted");
-
-    let deepest = 0;
-    for (const [id, st] of statusOf) {
-      if (!isLive(st)) continue;
-      const other = nodes.get(deepest);
-      const thisNode = nodes.get(id)!;
-      if (!other || thisNode.depth > other.depth ||
-          (thisNode.depth === other.depth && id > deepest)) {
-        deepest = id;
-      }
-    }
-    let cur: SearchNode | undefined = nodes.get(deepest);
-    while (cur && cur.value) {
-      currentPath.unshift({ scene: cur.scene, value: cur.value, nodeId: cur.id, status: "active" });
-      cur = cur.parent != null ? nodes.get(cur.parent) : undefined;
+    // Build the true live current search path from activeNodeId back to root
+    let curWalk: number | null = activeNodeId;
+    while (curWalk != null && nodes.has(curWalk)) {
+      const nodeObj: SearchNode = nodes.get(curWalk)!;
+      currentPath.unshift({
+        scene: nodeObj.scene,
+        value: nodeObj.value || (nodeObj.id === 0 ? "START" : ""),
+        nodeId: nodeObj.id,
+        status: statusOf.get(nodeObj.id) ?? nodeObj.status,
+      });
+      curWalk = nodeObj.parent;
     }
 
     for (const scene of [...byScene.keys()].sort((a, b) => a - b)) {
       treeRows.push({ scene, nodes: byScene.get(scene)! });
+    }
+
+    // Trace EVERY candidate's path so all valid storylines (A, B, C, D) are highlighted!
+    const allCandidateNodeIds = new Set<number>();
+    const candidatePathMap = new Map<number, string>();
+
+    for (const [label, leafId] of candidateLeaves) {
+      let curId: number | null = leafId;
+      while (curId != null && nodes.has(curId)) {
+        allCandidateNodeIds.add(curId);
+        if (!candidatePathMap.has(curId)) {
+          candidatePathMap.set(curId, label);
+        }
+        curId = nodes.get(curId)?.parent ?? null;
+      }
     }
 
     // final path = trace chosen candidate's entire node chain back to root (kept visible in gold)
@@ -213,6 +227,7 @@ export default function Room() {
       nodes, statusOf, failInfo, currentPath, treeRows, constraints, lastFail,
       lastBacktrack, lastBacktrackPath, trying, candidate, candidates, stats, algorithm,
       lastConstraintCheck, heuristicRows, selected, finalPath,
+      activeNodeId, candidateLeaves, allCandidateNodeIds, candidatePathMap,
     };
   }, [events]);
 
@@ -247,6 +262,7 @@ export default function Room() {
   // ---------- actions ----------
   const direct = async () => {
     try {
+      setResult(null);
       const id = await startRun(request);
       cacheSetRunId(id);
       setRunId(id);
@@ -325,6 +341,13 @@ export default function Room() {
   };
 
   // ---------- brief panel data ----------
+  // Project title is ONLY decided once the heuristic evaluation selects the final winning cut.
+  // Before then (in brief or while directing/backtracking), it must remain blank.
+  const isStoryDecided =
+    (phase === "evaluating" || phase === "complete" || isBackToSearch) &&
+    !unsat &&
+    !!result?.final_story?.title;
+  const projectTitle = isStoryDecided ? result!.final_story.title : "";
 
   return (
     <div>
@@ -332,8 +355,8 @@ export default function Room() {
       <div className="top-control-bar">
         <div className="tcb-section">
           <div className="tcb-label">PROJECT</div>
-          <div className="tcb-value serif">
-            {result ? result.final_story.title : "UNTITLED PRODUCTION"}
+          <div className="tcb-value serif" style={{ minHeight: "1.25em" }}>
+            {projectTitle}
           </div>
         </div>
 
@@ -514,7 +537,16 @@ export default function Room() {
             <div className="unsat-notice">
               <b className="bad">No valid storyline exists</b> under these constraints — the search
               exhausted the space. Relax a constraint and run again.
-              <button className="btn" style={{ marginTop: 8 }} onClick={() => { playback.stop(); setPhase("brief"); }}>
+              <button
+                className="btn"
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  playback.stop();
+                  setResult(null);
+                  setIsBackToSearch(false);
+                  setPhase("brief");
+                }}
+              >
                 EDIT BRIEF
               </button>
             </div>
